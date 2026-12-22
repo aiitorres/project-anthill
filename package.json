@@ -1,0 +1,17 @@
+{
+  "name": "project-anthill",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Simulación autónoma de colonias de hormigas",
+  "type": "module",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "dev": "node --disable-warning=ExperimentalWarning scripts/dev-server.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test \"tests/**/*.test.ts\"",
+    "build": "node --disable-warning=ExperimentalWarning scripts/build.ts",
+    "sim": "node scripts/headless-run.ts",
+    "check:ui": "node scripts/ui-smoke.ts"
+  }
+}
