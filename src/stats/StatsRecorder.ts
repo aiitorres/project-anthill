@@ -1,0 +1,61 @@
+export interface StatSample {
+  tick: number;
+  population: number;
+  castes: Record<string, number>;
+  activity: Record<string, number>;
+  foodStored: number;
+  worldFood: number;
+  foodDelivered: number;
+  births: number;
+  deaths: number;
+  carrying: number;
+}
+
+export type NumericStatKey = {
+  [K in keyof StatSample]: StatSample[K] extends number ? K : never;
+}[keyof StatSample];
+
+/**
+ * Historial de muestras con memoria acotada. Cuando se llena, descarta una
+ * de cada dos muestras y duplica el intervalo: conserva TODA la historia con
+ * resolución decreciente (útil para partidas de muchos días).
+ */
+export class StatsRecorder {
+  private samples: StatSample[] = [];
+  private interval: number;
+  private readonly maxSamples: number;
+
+  constructor(maxSamples: number, interval: number) {
+    if (maxSamples < 2) throw new Error('maxSamples debe ser >= 2');
+    this.maxSamples = maxSamples;
+    this.interval = Math.max(1, interval);
+  }
+
+  shouldSample(tick: number): boolean {
+    return tick % this.interval === 0;
+  }
+
+  record(sample: StatSample): void {
+    this.samples.push(sample);
+    if (this.samples.length > this.maxSamples) {
+      this.samples = this.samples.filter((_, i) => i % 2 === 0);
+      this.interval *= 2;
+    }
+  }
+
+  all(): readonly StatSample[] {
+    return this.samples;
+  }
+
+  latest(): StatSample | undefined {
+    return this.samples[this.samples.length - 1];
+  }
+
+  series(key: NumericStatKey): number[] {
+    return this.samples.map((s) => s[key]);
+  }
+
+  currentInterval(): number {
+    return this.interval;
+  }
+}
