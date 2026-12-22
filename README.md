@@ -1,0 +1,25 @@
+# Project Anthill
+
+Simulación autónoma de una colonia de hormigas. Cada hormiga decide por sí misma
+con una máquina de estados, sus necesidades y lo que percibe a su alrededor; los
+rastros de forrajeo de la colonia **emergen** de esas reglas locales, sin estar
+programados.
+
+## Requisitos
+- Node.js ≥ 23.6 (desarrollado con Node 26). **Sin dependencias**: no hace falta `npm install`.
+
+## Comandos
+| Comando | Qué hace |
+|---|---|
+| `node --run dev` | Servidor de desarrollo → http://localhost:5173 (`?seed=N` para fijar el mundo) |
+| `node --run test` | Pruebas automatizadas |
+| `node --run sim -- --ticks 36000 --seed 7` | Simulación sin interfaz con tabla de evolución |
+| `node --run build` | Build estático en `dist/` |
+| `node --run check:ui -- captura.png` | Prueba de humo en Chrome real (requiere playwright-core; ver el script) |
+
+## Controles
+`Espacio` pausa · `1`–`5` velocidad (1×–20×) · `R` reiniciar · clic en una hormiga para inspeccionarla · `Esc` deseleccionar.
+
+## Documentación
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): arquitectura, capas y cómo extender.
+- [PROJECT_STATUS.md](PROJECT_STATUS.md): estado, pendientes, errores conocidos y roadmap.
