@@ -50,7 +50,7 @@ export class QueenPanel {
     const why = warmth <= 0 ? ' · nido frío: no pone' : warmth < 1 ? ` · ${fmt(warmth * 100, 0)} % por el frío` : '';
     this.body.replaceChildren(
       h('div', { class: 'queen-status alive', text: `Viva · ${STATE_LABELS[q.state] ?? q.state}` }),
-      row('Salud', meter(q.health, '#7ccf8a')),
+      row('Salud', meter(q.health, '#8fbf6a')),
       row('Hambre', meter(q.hunger, '#e07a5f')),
       row('Edad', `${fmt(q.age / sim.config.ticksPerDay, 1)} / ${fmt(q.lifespan / sim.config.ticksPerDay, 0)} días`),
       row('Huevos', fmt(c.eggsLaid)),

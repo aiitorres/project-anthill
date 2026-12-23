@@ -88,7 +88,7 @@ export class ControlsBar {
     );
 
     this.root = h('header', { class: 'topbar' }, [
-      h('div', { class: 'brand' }, [h('span', { class: 'logo' }), h('span', { text: 'PROJECT ANTHILL' })]),
+      h('div', { class: 'brand' }, [h('span', { class: 'logo' }), h('span', { text: 'HORMIGUERO' })]),
       h('div', { class: 'clock-box' }, [this.clock, this.weather, this.tps]),
       h('div', { class: 'controls' }, [this.pauseBtn, speeds, h('span', { class: 'sep' }), this.seedInput, reset, random, h('span', { class: 'sep' }), menu]),
     ]);

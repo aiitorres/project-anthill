@@ -92,7 +92,7 @@ export class SurfaceRenderer {
     const { ctx, sim } = this;
     const { width, height } = sim.world;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#0b0e12';
+    ctx.fillStyle = '#14110c';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     const cam = this.camera;
     ctx.setTransform(cam.scale, 0, 0, cam.scale, cam.offsetX, cam.offsetY);
@@ -297,7 +297,7 @@ export class SurfaceRenderer {
     ctx.beginPath();
     ctx.arc(nest.x, nest.y, nest.radius, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = '#05070a';
+    ctx.fillStyle = '#0a0806';
     ctx.beginPath();
     ctx.arc(nest.x, nest.y, nest.radius * 0.3, 0, Math.PI * 2);
     ctx.fill();
@@ -360,12 +360,12 @@ export class SurfaceRenderer {
       ctx.beginPath();
       ctx.arc(n.x, n.y, n.radius * 1.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = alive ? COLORS.rival : '#6b6f78';
+      ctx.strokeStyle = alive ? COLORS.rival : '#776e62';
       ctx.lineWidth = 0.25;
       ctx.beginPath();
       ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = '#05070a';
+      ctx.fillStyle = '#0a0806';
       ctx.beginPath();
       ctx.arc(n.x, n.y, n.radius * 0.3, 0, Math.PI * 2);
       ctx.fill();
@@ -439,7 +439,7 @@ export class SurfaceRenderer {
       // Barra de salud.
       ctx.fillStyle = 'rgba(0,0,0,0.5)';
       ctx.fillRect(p.x - 1.2, p.y - 2.6, 2.4, 0.35);
-      ctx.fillStyle = p.health > 0.5 ? '#7ccf8a' : p.health > 0.25 ? '#e0a84a' : '#e06c75';
+      ctx.fillStyle = p.health > 0.5 ? '#8fbf6a' : p.health > 0.25 ? '#e0a84a' : '#e06c75';
       ctx.fillRect(p.x - 1.2, p.y - 2.6, 2.4 * Math.max(0, p.health), 0.35);
     }
   }

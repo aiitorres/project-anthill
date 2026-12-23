@@ -87,7 +87,7 @@ export class UndergroundRenderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // El cielo sobre el corte sigue la luz del día (noche → día).
     const l = sim.environment.light;
-    ctx.fillStyle = `rgb(${Math.round(11 + 16 * l)},${Math.round(14 + 26 * l)},${Math.round(18 + 38 * l)})`;
+    ctx.fillStyle = `rgb(${Math.round(20 + 44 * l)},${Math.round(17 + 58 * l)},${Math.round(12 + 58 * l)})`; // tierra de noche → cielo neblinoso de día
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     const cam = this.camera;
     ctx.setTransform(cam.scale, 0, 0, cam.scale, cam.offsetX, cam.offsetY);

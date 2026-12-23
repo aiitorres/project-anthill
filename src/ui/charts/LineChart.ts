@@ -55,7 +55,7 @@ export class LineChart {
       ctx.lineTo(W - pad.r, y);
       ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(200,208,220,0.55)';
+    ctx.fillStyle = 'rgba(225,210,185,0.55)';
     ctx.font = `${10 * dpr}px ui-sans-serif, system-ui, sans-serif`;
     ctx.textBaseline = 'top';
     ctx.fillText(min < 0 ? `mín ${fmt(min)} · máx ${fmt(max)}` : `máx ${fmt(max)}`, pad.l, 1 * dpr);

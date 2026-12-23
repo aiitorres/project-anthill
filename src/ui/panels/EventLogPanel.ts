@@ -5,7 +5,7 @@ import { fmt, h } from '../dom.ts';
 export const EVENT_COLORS: Record<EventCategory, string> = {
   colony: '#c792ea',
   nest: '#c9a46b',
-  climate: '#5aa9e6',
+  climate: '#6fa8b8',
   threat: '#e06c75',
 };
 

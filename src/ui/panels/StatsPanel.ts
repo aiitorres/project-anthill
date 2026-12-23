@@ -103,7 +103,7 @@ export class StatsPanel {
         legend([
           ['Adultas', '#d8cfbf'],
           ['Cría', BROOD_COLORS.larva!],
-          ['Fuera del nido', '#5aa9e6'],
+          ['Fuera del nido', '#6fa8b8'],
         ]),
       ]),
       card('Historia · castas', [
@@ -114,7 +114,7 @@ export class StatsPanel {
         foodCanvas,
         legend([
           ['Reservas', '#e0a84a'],
-          ['En el mundo', '#7ccf8a'],
+          ['En el mundo', '#8fbf6a'],
         ]),
       ]),
       card('Historia · clima', [
@@ -122,7 +122,7 @@ export class StatsPanel {
         legend([
           ['Aire °C', '#e07a5f'],
           ['Nido °C', '#c9a46b'],
-          ['Lluvia (×10)', '#5aa9e6'],
+          ['Lluvia (×10)', '#6fa8b8'],
         ]),
       ]),
       card('Historia · conflicto', [
@@ -227,13 +227,13 @@ export class StatsPanel {
       { label: 'Cría', color: BROOD_COLORS.larva!, values: ser('brood') },
       {
         label: 'Fuera del nido',
-        color: '#5aa9e6',
+        color: '#6fa8b8',
         values: samples.map((x) => x.population - x.underground),
       },
     ]);
     this.foodChart.draw([
       { label: 'Reservas', color: '#e0a84a', values: ser('foodStored') },
-      { label: 'Mundo', color: '#7ccf8a', values: ser('worldFood') },
+      { label: 'Mundo', color: '#8fbf6a', values: ser('worldFood') },
     ]);
     this.casteChart.draw(
       CHART_CASTES.map((c) => ({ label: CASTE_LABELS[c], color: CASTE_COLORS[c]!, values: samples.map((x) => x.castes[c] ?? 0) })),
@@ -247,7 +247,7 @@ export class StatsPanel {
     this.climateChart.draw([
       { label: 'Aire', color: '#e07a5f', values: ser('airTemp') },
       { label: 'Nido', color: '#c9a46b', values: ser('soilTemp') },
-      { label: 'Lluvia', color: '#5aa9e6', values: ser('rain').map((r) => r * 10) },
+      { label: 'Lluvia', color: '#6fa8b8', values: ser('rain').map((r) => r * 10) },
     ]);
   }
 }

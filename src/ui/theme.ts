@@ -1,22 +1,22 @@
-/** Paleta única de la UI (canvas + DOM). Los colores CSS se espejan en styles.css. */
+/** Paleta única de la UI (canvas + DOM), en tonos de tierra, hoja y agua. Los colores CSS se espejan en styles.css. */
 export const COLORS = {
-  ground: [22, 26, 31] as const,
+  ground: [46, 37, 26] as const,
   groundVariance: 7,
-  rock: [52, 58, 68] as const,
-  rockEdge: [70, 77, 89] as const,
-  food: [124, 207, 138] as const,
-  pheroHome: [90, 169, 230] as const,
+  rock: [88, 76, 61] as const,
+  rockEdge: [112, 98, 79] as const,
+  food: [143, 191, 106] as const,
+  pheroHome: [111, 168, 184] as const,
   pheroFood: [224, 168, 74] as const,
   nest: '#c9a46b',
   selection: '#ffffff',
   /** Ecosistema (Fase 4). */
-  pond: [34, 70, 108] as const,
-  pondEdge: [52, 96, 138] as const,
-  flood: [46, 92, 132] as const,
-  plant: '#6fbf73',
+  pond: [36, 70, 76] as const,
+  pondEdge: [56, 98, 100] as const,
+  flood: [50, 90, 92] as const,
+  plant: '#7fae5a',
   plantWinter: '#8a7a5a',
-  night: [6, 10, 26] as const,
-  rain: 'rgba(160,190,220,0.35)',
+  night: [10, 10, 18] as const,
+  rain: 'rgba(170,195,200,0.35)',
   /** Amenazas (Fase 5). */
   rival: '#e06c75',
   rivalSoldier: '#ff4d5e',
@@ -30,26 +30,26 @@ export const COLORS = {
 /** Color por estado de comportamiento (canvas y barras de actividad). */
 export const STATE_COLORS: Record<string, string> = {
   explore: '#d8cfbf',
-  collect: '#9be3a9',
+  collect: '#a8cf8a',
   return: '#e0a84a',
   goHomeToEat: '#e07a5f',
-  rest: '#7d8796',
+  rest: '#9a8c74',
   // Exploradora
-  scout: '#5aa9e6',
-  report: '#9fdcff',
+  scout: '#6fa8b8',
+  report: '#a9d3d6',
   // Nodriza
-  tend: '#6fbf8e',
-  feed: '#c3f0b0',
+  tend: '#86b46a',
+  feed: '#cfe3a6',
   // Obrera: hormiguero
   store: '#f0c36a',
-  idle: '#8a93a3',
-  shelter: '#7fa7c9',
+  idle: '#9a8f7c',
+  shelter: '#87a9a8',
   dig: '#c08a5a',
   haulSoil: '#a0704a',
-  undertake: '#9aa5b5',
-  haulCorpse: '#b7c0cc',
+  undertake: '#a89c86',
+  haulCorpse: '#bfb39c',
   // Nodriza
-  fetch: '#a3d9a0',
+  fetch: '#b2cf8e',
   moveEgg: '#e7f5d0',
   // Reina
   lay: '#c792ea',
@@ -63,22 +63,22 @@ export const STATE_COLORS: Record<string, string> = {
 
 /** Vista subterránea. */
 export const UNDERGROUND_COLORS = {
-  sky: '#0b0e12',
+  sky: '#14110c',
   soilTop: [58, 44, 32] as const,
   soilBottom: [34, 26, 20] as const,
-  rock: [74, 74, 80] as const,
+  rock: [86, 77, 66] as const,
   tunnel: [20, 17, 15] as const,
   planned: 'rgba(224,168,74,0.35)',
   entrance: '#c9a46b',
-  corpse: '#6b6f78',
+  corpse: '#776e62',
 };
 
 export const CHAMBER_COLORS: Record<string, readonly [number, number, number]> = {
-  royal: [64, 40, 78],
+  royal: [88, 50, 46],
   brood: [40, 58, 40],
   storage: [70, 54, 22],
-  rest: [28, 40, 60],
-  waste: [62, 72, 60],
+  rest: [36, 46, 50],
+  waste: [66, 64, 46],
 };
 
 export const BROOD_COLORS: Record<string, string> = {
@@ -90,9 +90,9 @@ export const BROOD_COLORS: Record<string, string> = {
 export const CASTE_COLORS: Record<string, string> = {
   queen: '#c792ea',
   worker: '#d8cfbf',
-  scout: '#5aa9e6',
+  scout: '#6fa8b8',
   soldier: '#e06c75',
-  nurse: '#9be3a9',
+  nurse: '#a8cf8a',
 };
 
 export function stateColor(state: string): string {

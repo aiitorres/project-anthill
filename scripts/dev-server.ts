@@ -54,5 +54,5 @@ export function startDevServer(port: number): Promise<Server> {
 if (import.meta.main) {
   const port = Number(process.env.PORT ?? 5173);
   await startDevServer(port);
-  console.log(`Project Anthill → http://localhost:${port}`);
+  console.log(`Hormiguero → http://localhost:${port}`);
 }
