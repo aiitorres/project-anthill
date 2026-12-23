@@ -1,14 +1,18 @@
 import { STATE_LABELS } from '../../behavior/registry.ts';
+import { BROOD_LABELS, BROOD_STAGES } from '../../entities/Brood.ts';
 import { CASTE_LABELS, type Caste } from '../../entities/castes.ts';
 import type { Simulation } from '../../sim/Simulation.ts';
 import { LineChart } from '../charts/LineChart.ts';
 import { fmt, h } from '../dom.ts';
-import { CASTE_COLORS, stateColor } from '../theme.ts';
+import { BROOD_COLORS, CASTE_COLORS, stateColor } from '../theme.ts';
+import { QueenPanel } from './QueenPanel.ts';
 
 /** Barra lateral de métricas. Se refresca a baja frecuencia (no por frame). */
 export class StatsPanel {
   readonly root: HTMLElement;
   private els: Record<string, HTMLElement> = {};
+  private queen = new QueenPanel();
+  private broodBox: HTMLElement;
   private castesBox: HTMLElement;
   private activityBox: HTMLElement;
   private popChart: LineChart;
@@ -22,6 +26,7 @@ export class StatsPanel {
         sub ? (this.els[`${key}Sub`] = h('div', { class: 'metric-sub', text: sub })) : null,
       ]);
 
+    this.broodBox = h('div', { class: 'bars' });
     this.castesBox = h('div', { class: 'bars' });
     this.activityBox = h('div', { class: 'bars' });
     const popCanvas = h('canvas', { class: 'chart' });
@@ -34,13 +39,21 @@ export class StatsPanel {
         h('div', { class: 'metric-grid' }, [
           metric('population', 'Población', ' '),
           metric('food', 'Reservas', ' '),
-          metric('births', 'Nacimientos'),
+          metric('births', 'Nacimientos', ' '),
           metric('deaths', 'Mortalidad', ' '),
         ]),
       ]),
+      this.queen.root,
+      card('Cría', [this.broodBox, (this.els.broodSub = h('div', { class: 'metric-sub card-foot', text: ' ' }))]),
       card('Distribución por castas', [this.castesBox]),
       card('Actividad', [this.activityBox]),
-      card('Historia · población', [popCanvas, legend([['Población', '#d8cfbf']])]),
+      card('Historia · población', [
+        popCanvas,
+        legend([
+          ['Adultas', '#d8cfbf'],
+          ['Cría', BROOD_COLORS.larva!],
+        ]),
+      ]),
       card('Historia · alimento', [
         foodCanvas,
         legend([
@@ -59,8 +72,25 @@ export class StatsPanel {
     this.els.food!.textContent = fmt(c.foodStored, 1);
     this.els.foodSub!.textContent = `${fmt(c.foodDelivered, 0)} entregadas · ${fmt(sim.world.totalFood(), 0)} en el mundo`;
     this.els.births!.textContent = fmt(c.births);
+    this.els.birthsSub!.textContent = `${fmt(c.eggsLaid)} huevos puestos`;
     this.els.deaths!.textContent = fmt(c.totalDeaths());
-    this.els.deathsSub!.textContent = `hambre ${c.deaths.starvation} · vejez ${c.deaths.old_age}`;
+    this.els.deathsSub!.textContent = `hambre ${c.deaths.starvation} · vejez ${c.deaths.old_age} · cría ${c.totalBroodDeaths()}`;
+
+    this.queen.update(sim);
+    const stages = { egg: 0, larva: 0, pupa: 0 };
+    let hungryLarvae = 0;
+    for (const b of sim.brood) {
+      stages[b.stage]++;
+      if (b.stage === 'larva' && b.hunger >= 0.75) hungryLarvae++;
+    }
+    renderBars(
+      this.broodBox,
+      BROOD_STAGES.map((k) => [BROOD_LABELS[k], stages[k], BROOD_COLORS[k]!]),
+      Math.max(1, sim.brood.length),
+    );
+    this.els.broodSub!.textContent =
+      `${fmt(sim.brood.length)} en total · ${hungryLarvae} larvas hambrientas · ` +
+      `muertes: ${c.broodDeaths.egg}/${c.broodDeaths.larva}/${c.broodDeaths.pupa} (h/l/p)`;
 
     const castes: Record<string, number> = {};
     const activity: Record<string, number> = {};
@@ -81,7 +111,10 @@ export class StatsPanel {
       sim.ants.length,
     );
 
-    this.popChart.draw([{ label: 'Población', color: '#d8cfbf', values: sim.stats.series('population') }]);
+    this.popChart.draw([
+      { label: 'Adultas', color: '#d8cfbf', values: sim.stats.series('population') },
+      { label: 'Cría', color: BROOD_COLORS.larva!, values: sim.stats.series('brood') },
+    ]);
     this.foodChart.draw([
       { label: 'Reservas', color: '#e0a84a', values: sim.stats.series('foodStored') },
       { label: 'Mundo', color: '#7ccf8a', values: sim.stats.series('worldFood') },

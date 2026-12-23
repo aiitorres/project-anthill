@@ -54,6 +54,12 @@ try {
   check(pop === '80', `panel de población muestra datos (${pop})`);
   const bars = await page.locator('.bar-row').count();
   check(bars >= 2, `barras de castas y actividad presentes (${bars})`);
+  const queen = await page.textContent('.queen-status');
+  check(queen?.startsWith('Viva') ?? false, `tarjeta de la reina (${queen})`);
+  const broodText = await page.textContent('.card:has(.card-title:text-is("Cría"))');
+  check(/Huevos[\s\S]*Larvas[\s\S]*Pupas/.test(broodText ?? ''), 'panel de cría por etapa');
+  const casteRows = await page.locator('.card:has(.card-title:text-is("Distribución por castas")) .bar-row').count();
+  check(casteRows === 4, `cuatro castas en la distribución (${casteRows})`);
 
   // Inspector: clic sobre la posición de una hormiga.
   const target = await page.evaluate(() => {
@@ -71,6 +77,7 @@ try {
   await page.mouse.click(target.x, target.y);
   const inspector = await page.textContent('.inspector-body');
   check(inspector?.includes('#') ?? false, 'el inspector muestra la hormiga seleccionada');
+  check(inspector?.includes('Reina') ?? false, 'la primera hormiga es la reina y el inspector la identifica');
   await page.evaluate(() => ((window as any).__anthill.runner.paused = false));
 
   await page.waitForTimeout(1500);

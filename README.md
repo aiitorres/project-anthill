@@ -5,6 +5,11 @@ con una máquina de estados, sus necesidades y lo que percibe a su alrededor; lo
 rastros de forrajeo de la colonia **emergen** de esas reglas locales, sin estar
 programados.
 
+La colonia tiene una reina que pone huevos según las reservas. Las nodrizas crían
+a las larvas, las exploradoras descubren y marcan comida nueva y las obreras la
+recolectan. Cada adulta recibe su casta al eclosionar, según lo que necesite la
+colonia en ese momento.
+
 ## Requisitos
 - Node.js ≥ 23.6 (desarrollado con Node 26). **Sin dependencias**: no hace falta `npm install`.
 

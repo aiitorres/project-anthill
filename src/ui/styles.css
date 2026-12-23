@@ -101,7 +101,12 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .legend { display: flex; gap: 12px; margin-top: 6px; font-size: 10.5px; color: var(--muted); }
 .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
 
-.inspector-body p { margin: 0; font-size: 12px; }
+.inspector-body p, .queen-body p { margin: 6px 0 0; font-size: 12px; }
+.card-title .dot { vertical-align: middle; margin-top: -2px; }
+.card-foot { margin-top: 8px; }
+.queen-status { font: 600 13px var(--mono); margin-bottom: 6px; }
+.queen-status.alive { color: #c792ea; }
+.queen-status.dead { color: #e07a5f; }
 .kv { display: grid; grid-template-columns: 80px 1fr; align-items: center; gap: 8px; padding: 2px 0; font-size: 12px; }
 .kv .k { color: var(--muted); }
 .kv .v { font-family: var(--mono); display: flex; align-items: center; gap: 6px; }

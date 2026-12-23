@@ -95,6 +95,7 @@ describe('StatsRecorder', () => {
   const sample = (tick: number): StatSample => ({
     tick, population: tick, castes: {}, activity: {}, foodStored: 0, worldFood: 0,
     foodDelivered: 0, births: 0, deaths: 0, carrying: 0,
+    brood: 0, eggs: 0, larvae: 0, pupae: 0, eggsLaid: 0, broodDeaths: 0, queenAlive: 0,
   });
 
   it('compacta la historia al llenarse, conservando el principio', () => {

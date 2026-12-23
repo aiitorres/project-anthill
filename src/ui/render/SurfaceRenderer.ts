@@ -1,6 +1,6 @@
 import type { Ant } from '../../entities/Ant.ts';
 import type { Simulation } from '../../sim/Simulation.ts';
-import { COLORS, stateColor } from '../theme.ts';
+import { BROOD_COLORS, CASTE_COLORS, COLORS, stateColor } from '../theme.ts';
 
 export interface OverlayOptions {
   homeTrail: boolean;
@@ -10,7 +10,7 @@ export interface OverlayOptions {
 /**
  * Dibuja la vista de superficie en un canvas.
  * Capas: terreno (cacheado) → alimento + feromonas (ImageData por frame) →
- * nido → hormigas → selección. Solo LEE el estado de la simulación.
+ * nido → cría → hormigas → reina → selección. Solo LEE el estado de la simulación.
  */
 export class SurfaceRenderer {
   readonly canvas: HTMLCanvasElement;
@@ -75,7 +75,9 @@ export class SurfaceRenderer {
     ctx.drawImage(this.dynamic, 0, 0, width, height);
 
     this.drawNest();
+    this.drawBrood();
     this.drawAnts();
+    this.drawQueen();
     if (selectedId !== null) {
       const ant = sim.findAnt(selectedId);
       if (ant) this.drawSelection(ant);
@@ -171,11 +173,55 @@ export class SurfaceRenderer {
     ctx.fill();
   }
 
+  /** Huevos (pequeños), larvas (grandes, rojizas si pasan hambre) y pupas. */
+  private drawBrood(): void {
+    const { ctx } = this;
+    const size = { egg: 0.18, larva: 0.3, pupa: 0.28 };
+    for (const stage of ['egg', 'larva', 'pupa'] as const) {
+      ctx.fillStyle = BROOD_COLORS[stage]!;
+      ctx.beginPath();
+      for (const b of this.sim.brood) {
+        if (b.stage !== stage || (stage === 'larva' && b.hunger >= 0.75)) continue;
+        ctx.moveTo(b.x + size[stage], b.y);
+        ctx.arc(b.x, b.y, size[stage], 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+    ctx.fillStyle = '#e07a5f';
+    ctx.beginPath();
+    for (const b of this.sim.brood) {
+      if (b.stage !== 'larva' || b.hunger < 0.75) continue;
+      ctx.moveTo(b.x + size.larva, b.y);
+      ctx.arc(b.x, b.y, size.larva, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  }
+
+  private drawQueen(): void {
+    const q = this.sim.queen();
+    if (!q) return;
+    const { ctx } = this;
+    ctx.fillStyle = 'rgba(199,146,234,0.18)';
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = CASTE_COLORS.queen!;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 0.9;
+    const cx = Math.cos(q.heading) * 0.8;
+    const cy = Math.sin(q.heading) * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(q.x - cx, q.y - cy);
+    ctx.lineTo(q.x + cx, q.y + cy);
+    ctx.stroke();
+  }
+
   private drawAnts(): void {
     const { ctx } = this;
     // Agrupa por color para minimizar cambios de estado del contexto.
     const groups = new Map<string, Ant[]>();
     for (const a of this.sim.ants) {
+      if (a.caste === 'queen') continue; // se dibuja aparte, encima
       const c = stateColor(a.state);
       let g = groups.get(c);
       if (!g) groups.set(c, (g = []));

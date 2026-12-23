@@ -10,6 +10,8 @@ export function takeSample(s: SimState): StatSample {
     activity[a.state] = (activity[a.state] ?? 0) + 1;
     carrying += a.carrying;
   }
+  const stages = { egg: 0, larva: 0, pupa: 0 };
+  for (const b of s.brood) stages[b.stage]++;
   return {
     tick: s.tick,
     population: s.ants.length,
@@ -21,6 +23,13 @@ export function takeSample(s: SimState): StatSample {
     births: s.colony.births,
     deaths: s.colony.totalDeaths(),
     carrying,
+    brood: s.brood.length,
+    eggs: stages.egg,
+    larvae: stages.larva,
+    pupae: stages.pupa,
+    eggsLaid: s.colony.eggsLaid,
+    broodDeaths: s.colony.totalBroodDeaths(),
+    queenAlive: s.colony.queenId !== null ? 1 : 0,
   };
 }
 

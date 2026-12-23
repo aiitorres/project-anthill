@@ -15,7 +15,8 @@ export class MetabolismSystem implements System {
       if (ant.state !== 'rest') ant.energy = Math.max(0, ant.energy - p.energyDrain);
 
       if (ant.hunger >= 1) ant.health -= starvationDamage;
-      else if (ant.hunger < 0.5) ant.health = Math.min(1, ant.health + healthRegen);
+      // Una hormiga con salud agotada ya está muerta: la regeneración no la revive.
+      else if (ant.hunger < 0.5 && ant.health > 0) ant.health = Math.min(1, ant.health + healthRegen);
     }
   }
 }

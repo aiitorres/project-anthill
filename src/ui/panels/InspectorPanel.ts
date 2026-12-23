@@ -1,5 +1,6 @@
 import { STATE_LABELS } from '../../behavior/registry.ts';
 import { CASTE_LABELS } from '../../entities/castes.ts';
+import type { Target } from '../../entities/Ant.ts';
 import type { Simulation } from '../../sim/Simulation.ts';
 import { fmt, h } from '../dom.ts';
 import { stateColor } from '../theme.ts';
@@ -50,7 +51,20 @@ export class InspectorPanel {
       row('Hambre', meter(ant.hunger, '#e07a5f')),
       row('Carga', `${fmt(ant.carrying, 2)} / ${fmt(ant.capacity, 0)}`),
       row('Posición', `${fmt(ant.x, 1)}, ${fmt(ant.y, 1)}`),
-      row('Objetivo', ant.target ? `${ant.target.kind} (${fmt(ant.target.x, 0)}, ${fmt(ant.target.y, 0)})` : '—'),
+      row('Objetivo', ant.target ? targetLabel(ant.target) : '—'),
     );
   }
+}
+
+const TARGET_LABELS: Record<Target['kind'], string> = {
+  food: 'Comida',
+  nest: 'Nido',
+  point: 'Punto',
+  larva: 'Larva',
+  queen: 'Reina',
+};
+
+function targetLabel(t: Target): string {
+  const who = t.id !== undefined ? `${TARGET_LABELS[t.kind]} #${t.id}` : TARGET_LABELS[t.kind];
+  return `${who} (${fmt(t.x, 0)}, ${fmt(t.y, 0)})`;
 }

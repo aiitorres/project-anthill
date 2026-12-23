@@ -9,6 +9,15 @@ export interface StatSample {
   births: number;
   deaths: number;
   carrying: number;
+  /** Cría total y por etapa. */
+  brood: number;
+  eggs: number;
+  larvae: number;
+  pupae: number;
+  eggsLaid: number;
+  broodDeaths: number;
+  /** 1 si hay reina viva, 0 si no. */
+  queenAlive: number;
 }
 
 export type NumericStatKey = {

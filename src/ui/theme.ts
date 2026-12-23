@@ -18,6 +18,20 @@ export const STATE_COLORS: Record<string, string> = {
   return: '#e0a84a',
   goHomeToEat: '#e07a5f',
   rest: '#7d8796',
+  // Exploradora
+  scout: '#5aa9e6',
+  report: '#9fdcff',
+  // Nodriza
+  tend: '#6fbf8e',
+  feed: '#c3f0b0',
+  // Reina
+  lay: '#c792ea',
+};
+
+export const BROOD_COLORS: Record<string, string> = {
+  egg: '#f4f1e8',
+  larva: '#e9d29a',
+  pupa: '#b88a52',
 };
 
 export const CASTE_COLORS: Record<string, string> = {

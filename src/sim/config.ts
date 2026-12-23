@@ -22,9 +22,18 @@ export interface SimConfig {
   worldHeight: number;
   ticksPerDay: number;
 
+  /** Población inicial por casta (la reina se crea aparte, siempre una). */
   initialWorkers: number;
+  initialNurses: number;
+  initialScouts: number;
+  /** Cría inicial por etapa (con desarrollo aleatorio dentro de la etapa). */
+  initialEggs: number;
+  initialLarvae: number;
+  initialPupae: number;
   initialColonyFood: number;
   nestRadius: number;
+  /** Multiplica la esperanza de vida de todas las castas (pruebas aceleradas). */
+  lifespanScale: number;
 
   rockCount: number;
   initialFoodPatches: number;
@@ -44,6 +53,32 @@ export interface SimConfig {
   starvationDamage: number;
   healthRegen: number;
 
+  // ── Ciclo de vida (Fase 2) ──────────────────────────────────
+  /** Duración de cada etapa de la cría, en ticks. */
+  eggTicks: number;
+  larvaTicks: number;
+  pupaTicks: number;
+  /** Alimento que la reina gasta de las reservas por cada huevo. */
+  eggCost: number;
+  /** Incremento de hambre por tick de una larva. */
+  larvaHungerRate: number;
+  /** Unidades de alimento que sacian por completo a una larva. */
+  larvaMealSize: number;
+  /** Salud que pierde por tick una larva en inanición. */
+  larvaStarvationDamage: number;
+  /** Ritmo máximo de puesta de la reina (huevos por día). */
+  queenMaxEggsPerDay: number;
+  /** Reservas por adulto a partir de las cuales la reina pone al ritmo máximo. */
+  queenReservePerAnt: number;
+  /** Larvas que una nodriza puede atender (demanda de nodrizas). */
+  nurseBroodRatio: number;
+  /** Fracción deseada de exploradoras sobre los adultos. */
+  scoutFraction: number;
+  /** Umbral de respuesta θ para la asignación de casta: P = s² / (s² + θ²). */
+  casteThreshold: number;
+  /** Multiplicador del rastro de comida que deja una exploradora al marcar un hallazgo. */
+  scoutMarkBoost: number;
+
   statsMaxSamples: number;
   statsSampleInterval: number;
 }
@@ -54,9 +89,15 @@ export const DEFAULT_CONFIG: SimConfig = {
   worldHeight: 140,
   ticksPerDay: 1800,
 
-  initialWorkers: 80,
-  initialColonyFood: 20,
+  initialWorkers: 70,
+  initialNurses: 5,
+  initialScouts: 4,
+  initialEggs: 4,
+  initialLarvae: 6,
+  initialPupae: 4,
+  initialColonyFood: 30,
   nestRadius: 4,
+  lifespanScale: 1,
 
   rockCount: 14,
   initialFoodPatches: 6,
@@ -74,6 +115,20 @@ export const DEFAULT_CONFIG: SimConfig = {
   mealSize: 0.3,
   starvationDamage: 0.002,
   healthRegen: 0.0005,
+
+  eggTicks: 1800 * 3,
+  larvaTicks: 1800 * 6,
+  pupaTicks: 1800 * 5,
+  eggCost: 0.3,
+  larvaHungerRate: 0.0008,
+  larvaMealSize: 0.2,
+  larvaStarvationDamage: 0.002,
+  queenMaxEggsPerDay: 6,
+  queenReservePerAnt: 2,
+  nurseBroodRatio: 6,
+  scoutFraction: 0.05,
+  casteThreshold: 1,
+  scoutMarkBoost: 2,
 
   statsMaxSamples: 600,
   statsSampleInterval: 30,

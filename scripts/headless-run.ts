@@ -26,12 +26,15 @@ for (let t = 0; t < ticks; t += every) {
     día: sim.day(),
     tick: sim.tick,
     población: sim.ants.length,
+    castas: `O${s.castes.worker ?? 0} N${s.castes.nurse ?? 0} E${s.castes.scout ?? 0}`,
+    reina: sim.colony.queenId !== null ? 'sí' : 'no',
+    'cría h/l/p': `${s.eggs}/${s.larvae}/${s.pupae}`,
+    huevos: sim.colony.eggsLaid,
+    nacim: sim.colony.births,
+    'muertes h/v': `${sim.colony.deaths.starvation}/${sim.colony.deaths.old_age}`,
+    'muertes cría': sim.colony.totalBroodDeaths(),
     reservas: sim.colony.foodStored.toFixed(1),
-    entregado: sim.colony.foodDelivered.toFixed(1),
     'comida mundo': sim.world.totalFood().toFixed(0),
-    'muertes hambre': sim.colony.deaths.starvation,
-    'muertes vejez': sim.colony.deaths.old_age,
-    actividad: Object.entries(s.activity).map(([k, v]) => `${k}:${v}`).join(' '),
   });
 }
 const ms = performance.now() - t0;

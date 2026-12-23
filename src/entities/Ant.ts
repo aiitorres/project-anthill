@@ -2,12 +2,14 @@ import type { Rng } from '../core/rng.ts';
 import { TAU } from '../core/math.ts';
 import { getCasteProfile, type Caste } from './castes.ts';
 
-export type TargetKind = 'food' | 'nest' | 'point';
+export type TargetKind = 'food' | 'nest' | 'point' | 'larva' | 'queen';
 
 export interface Target {
   x: number;
   y: number;
   kind: TargetKind;
+  /** Id de la entidad objetivo (larva o reina), si lo es. */
+  id?: number;
 }
 
 export type DeathCause = 'starvation' | 'old_age';
@@ -61,6 +63,7 @@ export function createAnt(
   x: number,
   y: number,
   rng: Rng,
+  lifespanScale = 1,
 ): Ant {
   const profile = getCasteProfile(caste);
   return {
@@ -68,7 +71,7 @@ export function createAnt(
     colonyId,
     caste,
     age: 0,
-    lifespan: Math.round(profile.lifespanTicks * rng.range(0.8, 1.2)),
+    lifespan: Math.max(1, Math.round(profile.lifespanTicks * lifespanScale * rng.range(0.8, 1.2))),
     health: 1,
     energy: rng.range(0.7, 1),
     hunger: rng.range(0, 0.3),

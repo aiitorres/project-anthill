@@ -1,0 +1,124 @@
+import type { Ant } from '../../entities/Ant.ts';
+import { getCasteProfile } from '../../entities/castes.ts';
+import { eatFromWorld } from '../../entities/metabolism.ts';
+import type { SimState } from '../../sim/SimState.ts';
+import { eatAtNest, HUNGRY, makeRestState, navigateHome, needsInterrupt, TIRED } from '../common.ts';
+import { StateMachine, type StateDef } from '../StateMachine.ts';
+import { layTrail, moveForward, steerByField, turnAround, wander } from '../steering.ts';
+
+/**
+ * Comportamiento de EXPLORADORA. No carga comida: descubre fuentes nuevas
+ * y las marca para reclutar obreras.
+ *
+ *  scout ── fuente SIN rastro de comida ──► report ── llega al nido ──► scout
+ *    │  (marca la fuente con feromona)        (deja rastro de comida reforzado)
+ *    └── necesidades ──► rest / goHomeToEat
+ *
+ * - scout:  deambula casi sin seguir rastros (alta `explorationBias`) y con
+ *           un radio de detección mayor que el de las obreras. Las fuentes
+ *           que ya tienen rastro de comida se ignoran: ya son conocidas.
+ * - report: vuelve al nido dejando un rastro de comida `scoutMarkBoost`
+ *           veces más intenso, que las obreras en `explore` siguen.
+ */
+
+export const SCOUT_STATES = {
+  scout: 'scout',
+  report: 'report',
+  goHomeToEat: 'goHomeToEat',
+  rest: 'rest',
+} as const;
+
+export const STATE_LABELS: Record<string, string> = {
+  scout: 'Explorando territorio',
+  report: 'Marcando hallazgo',
+};
+
+/** Concentración de rastro de comida a partir de la cual una fuente se considera conocida. */
+export const KNOWN_SOURCE_TRAIL = 0.5;
+const FOOD_SCAN_PERIOD = 4;
+
+const profile = getCasteProfile('scout');
+
+function eatIfHungryOnFood(ant: Ant, s: SimState): void {
+  if (ant.hunger >= HUNGRY && s.world.foodAt(ant.x, ant.y) > 0) {
+    s.colony.recordFieldMeal(eatFromWorld(ant, s.world, s.config.mealSize));
+  }
+}
+
+const scout: StateDef<Ant, SimState> = {
+  id: SCOUT_STATES.scout,
+  enter(ant) {
+    ant.target = null;
+  },
+  update(ant, s) {
+    eatIfHungryOnFood(ant, s);
+    const interrupt = needsInterrupt(ant, s);
+    if (interrupt) return interrupt;
+    if (s.world.isInNest(ant.x, ant.y)) ant.trailBudget = 1;
+
+    if ((ant.stateTicks + ant.id) % FOOD_SCAN_PERIOD === 0) {
+      const f = s.world.findNearestFood(ant.x, ant.y, profile.foodSenseRadius);
+      if (f && s.pheromones.food.sample(f.x, f.y) < KNOWN_SOURCE_TRAIL) {
+        // Marca la fuente y vuelve a avisar.
+        s.pheromones.food.deposit(f.x, f.y, s.pheromones.food.params.max);
+        ant.target = { x: f.x, y: f.y, kind: 'food' };
+        ant.trailBudget = 1;
+        s.events.emit('food:discovered', { antId: ant.id, x: f.x, y: f.y });
+        turnAround(ant, s.rng);
+        return SCOUT_STATES.report;
+      }
+    }
+
+    const followed = !s.rng.chance(profile.explorationBias) && steerByField(ant, s.pheromones.food);
+    wander(ant, s.rng, followed ? 0.1 : 0.3);
+    moveForward(ant, s.world, profile.speed, s.rng);
+    layTrail(ant, s.pheromones.home, s.config.pheromoneDeposit, s.config.trailBudgetDecay);
+    return null;
+  },
+};
+
+const report: StateDef<Ant, SimState> = {
+  id: SCOUT_STATES.report,
+  update(ant, s) {
+    if (ant.energy < TIRED) return SCOUT_STATES.rest;
+    if (s.world.isInNest(ant.x, ant.y)) {
+      eatAtNest(ant, s);
+      ant.trailBudget = 1;
+      turnAround(ant, s.rng);
+      return SCOUT_STATES.scout;
+    }
+    eatIfHungryOnFood(ant, s);
+    navigateHome(ant, s, profile.speed);
+    layTrail(ant, s.pheromones.food, s.config.pheromoneDeposit * s.config.scoutMarkBoost, s.config.trailBudgetDecay);
+    return null;
+  },
+};
+
+const goHomeToEat: StateDef<Ant, SimState> = {
+  id: SCOUT_STATES.goHomeToEat,
+  enter(ant, s) {
+    ant.target = { x: s.world.nest.x, y: s.world.nest.y, kind: 'nest' };
+  },
+  update(ant, s) {
+    if (ant.energy < TIRED) return SCOUT_STATES.rest;
+    if (s.world.foodAt(ant.x, ant.y) > 0) {
+      eatIfHungryOnFood(ant, s);
+      return SCOUT_STATES.scout;
+    }
+    if (s.world.isInNest(ant.x, ant.y)) {
+      eatAtNest(ant, s);
+      turnAround(ant, s.rng);
+      return SCOUT_STATES.scout;
+    }
+    navigateHome(ant, s, profile.speed);
+    return null;
+  },
+  exit(ant) {
+    ant.target = null;
+  },
+};
+
+/** Si descansó a mitad de un aviso, lo retoma (conserva el objetivo 'food'). */
+const rest = makeRestState(profile, (ant) => (ant.target?.kind === 'food' ? SCOUT_STATES.report : SCOUT_STATES.scout));
+
+export const scoutBehavior = new StateMachine<Ant, SimState>([scout, report, goHomeToEat, rest]);

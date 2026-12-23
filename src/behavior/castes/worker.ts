@@ -1,17 +1,10 @@
-import { angleDelta, angleTo } from '../../core/math.ts';
 import type { Ant } from '../../entities/Ant.ts';
 import { getCasteProfile } from '../../entities/castes.ts';
-import { eatFromCarried, eatFromColony, eatFromWorld } from '../../entities/metabolism.ts';
+import { eatFromCarried, eatFromWorld } from '../../entities/metabolism.ts';
 import type { SimState } from '../../sim/SimState.ts';
+import { eatAtNest, HUNGRY, makeRestState, navigateHome, needsInterrupt, TIRED } from '../common.ts';
 import { StateMachine, type StateDef } from '../StateMachine.ts';
-import {
-  layTrail,
-  moveForward,
-  steerByField,
-  steerToward,
-  turnAround,
-  wander,
-} from '../steering.ts';
+import { layTrail, moveForward, steerByField, steerToward, turnAround, wander } from '../steering.ts';
 
 /**
  * Comportamiento de OBRERA (forrajeo).
@@ -42,24 +35,10 @@ export const STATE_LABELS: Record<string, string> = {
   rest: 'Descansando',
 };
 
-const HUNGRY = 0.6;
-const TIRED = 0.15;
-const RESTED = 0.9;
 const COLLECT_TIMEOUT = 240;
-/** Desviación máxima (rad) entre rumbo y nido para fiarse del rastro de nido. */
-const TRAIL_TRUST_ANGLE = 1.2;
 const FOOD_SCAN_PERIOD = 4;
 
 const profile = getCasteProfile('worker');
-
-/** Interrupciones por necesidades fisiológicas, comunes a varios estados. */
-function needsInterrupt(ant: Ant, s: SimState): string | null {
-  if (ant.energy < TIRED) return WORKER_STATES.rest;
-  if (ant.hunger >= HUNGRY && ant.carrying === 0 && ant.knownNestFood >= s.config.mealSize * 0.5) {
-    return WORKER_STATES.goHomeToEat;
-  }
-  return null;
-}
 
 /** La hormiga está sobre una celda con comida: come si tiene hambre y carga. */
 function harvest(ant: Ant, s: SimState): string {
@@ -71,30 +50,6 @@ function harvest(ant: Ant, s: SimState): string {
     return WORKER_STATES.return;
   }
   return WORKER_STATES.explore;
-}
-
-/**
- * Navegación al nido. La integración de camino (vector al nido) es la guía
- * principal, como en hormigas reales; el rastro de NIDO solo se sigue si
- * apunta aproximadamente hacia el nido, porque su concentración refleja
- * tráfico acumulado y no distancia. Con hambre crítica se ignora el rastro.
- */
-function navigateHome(ant: Ant, s: SimState): void {
-  const { nest } = s.world;
-  const toNest = angleDelta(ant.heading, angleTo(ant.x, ant.y, nest.x, nest.y));
-  const trustTrail = ant.hunger < 0.9 && Math.abs(toNest) < TRAIL_TRUST_ANGLE;
-  const onTrail = trustTrail && steerByField(ant, s.pheromones.home);
-  const d2 = (ant.x - nest.x) ** 2 + (ant.y - nest.y) ** 2;
-  const near = d2 < (nest.radius * 3) ** 2;
-  const goalWeight = near ? 0.6 : ant.detourTicks > 0 ? 0.04 : onTrail ? 0.12 : 0.25;
-  steerToward(ant, nest.x, nest.y, goalWeight);
-  wander(ant, s.rng, 0.12);
-  moveForward(ant, s.world, profile.speed, s.rng);
-}
-
-function eatAtNest(ant: Ant, s: SimState): void {
-  if (ant.hunger > 0.05) eatFromColony(ant, s.colony, s.config.mealSize);
-  ant.knownNestFood = s.colony.foodStored;
 }
 
 const explore: StateDef<Ant, SimState> = {
@@ -168,7 +123,7 @@ const returnHome: StateDef<Ant, SimState> = {
       return WORKER_STATES.explore;
     }
     if (ant.carrying <= 0) return WORKER_STATES.explore; // se comió su carga
-    navigateHome(ant, s);
+    navigateHome(ant, s, profile.speed);
     layTrail(ant, s.pheromones.food, s.config.pheromoneDeposit, s.config.trailBudgetDecay);
     return null;
   },
@@ -190,7 +145,7 @@ const goHomeToEat: StateDef<Ant, SimState> = {
       turnAround(ant, s.rng);
       return WORKER_STATES.explore;
     }
-    navigateHome(ant, s);
+    navigateHome(ant, s, profile.speed);
     return null;
   },
   exit(ant) {
@@ -198,15 +153,7 @@ const goHomeToEat: StateDef<Ant, SimState> = {
   },
 };
 
-const rest: StateDef<Ant, SimState> = {
-  id: WORKER_STATES.rest,
-  update(ant, s) {
-    const inNest = s.world.isInNest(ant.x, ant.y);
-    ant.energy = Math.min(1, ant.energy + profile.energyRecovery * (inNest ? 2 : 1));
-    if (ant.energy >= RESTED) return ant.carrying > 0 ? WORKER_STATES.return : WORKER_STATES.explore;
-    return null;
-  },
-};
+const rest = makeRestState(profile, (ant) => (ant.carrying > 0 ? WORKER_STATES.return : WORKER_STATES.explore));
 
 export const workerBehavior = new StateMachine<Ant, SimState>([
   explore,

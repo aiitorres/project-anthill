@@ -30,9 +30,43 @@ export interface CasteProfile {
 
 /**
  * Solo se registran castas cuyo comportamiento está implementado.
- * Fase 1: obreras. El resto llegará en la Fase 2 (ver PROJECT_STATUS.md).
+ * Fase 2: reina, obreras, nodrizas y exploradoras. Los soldados llegan en la
+ * Fase 5 (ver PROJECT_STATUS.md).
  */
 export const CASTE_PROFILES: Partial<Record<Caste, CasteProfile>> = {
+  queen: {
+    speed: 0.03,
+    capacity: 0,
+    lifespanTicks: 1800 * 400, // ~400 días: sobrevive a muchas generaciones de obreras
+    hungerRate: 0.0006,
+    energyDrain: 0.0001,
+    energyRecovery: 0.002,
+    explorationBias: 0,
+    foodSenseRadius: 0,
+    initialState: 'lay',
+  },
+  nurse: {
+    speed: 0.22,
+    capacity: 0.5, // alimento que lleva de las reservas a la cría
+    lifespanTicks: 1800 * 40,
+    hungerRate: 0.0008,
+    energyDrain: 0.0002,
+    energyRecovery: 0.004,
+    explorationBias: 0,
+    foodSenseRadius: 0,
+    initialState: 'tend',
+  },
+  scout: {
+    speed: 0.45,
+    capacity: 0, // no carga: solo descubre y marca
+    lifespanTicks: 1800 * 30,
+    hungerRate: 0.001,
+    energyDrain: 0.0004,
+    energyRecovery: 0.004,
+    explorationBias: 0.9,
+    foodSenseRadius: 6,
+    initialState: 'scout',
+  },
   worker: {
     speed: 0.38,
     capacity: 1,
