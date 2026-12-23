@@ -2,7 +2,7 @@
 
 # Project Anthill
 
-**Simulación autónoma y emergente de una colonia de hormigas en TypeScript puro.**
+**Simulación autónoma y emergente de una colonia de hormigas en TypeScript.**
 
 [![CI](https://github.com/aiitorres/project-anthill/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aiitorres/project-anthill/actions/workflows/ci.yml)
 ![Node](https://img.shields.io/badge/node-%E2%89%A5%2023.6-5fa04e?logo=nodedotjs&logoColor=white)
