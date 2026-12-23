@@ -78,6 +78,20 @@ export class Underground {
     this.cells[this.idx(this.entrance.x, 0)] = DUG;
   }
 
+  /** Restaura cámaras y contadores al cargar una partida (las rejillas se copian aparte). */
+  restoreMeta(chambers: readonly Chamber[], version: number, nextChamberId: number): void {
+    this.chambers.length = 0;
+    for (const ch of chambers) this.chambers.push({ ...ch, cells: [...ch.cells], tunnel: [...ch.tunnel] });
+    this.version = version;
+    this.nextChamberId = nextChamberId;
+    this.fieldCache.clear();
+  }
+
+  /** Para guardar la partida. */
+  nextChamberIdValue(): number {
+    return this.nextChamberId;
+  }
+
   // ── Celdas ────────────────────────────────────────────────────
 
   inBounds(x: number, y: number): boolean {

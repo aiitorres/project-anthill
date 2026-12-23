@@ -58,6 +58,22 @@ export class World {
     this.nest = nest;
   }
 
+  /**
+   * Recalcula los totales en caché tras cargar las rejillas de una partida.
+   * `foodTotal` se puede dar tal cual se guardó: el acumulador arrastra su
+   * propio redondeo y recalcularlo cambiaría la partida en la novena cifra.
+   */
+  recount(foodTotal?: number): void {
+    let food = 0;
+    let flooded = 0;
+    for (let i = 0; i < this.food.length; i++) {
+      food += this.food[i]!;
+      if (this.flooded[i]) flooded++;
+    }
+    this.foodTotal = foodTotal ?? food;
+    this.floodedCount = flooded;
+  }
+
   inBounds(x: number, y: number): boolean {
     return x >= 0 && y >= 0 && x < this.width && y < this.height;
   }

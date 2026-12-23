@@ -1,3 +1,4 @@
+import { Camera } from './Camera.ts';
 import type { Ant } from '../../entities/Ant.ts';
 import { DUG, ROCK, type ChamberKind } from '../../ecosystem/Underground.ts';
 import type { Simulation } from '../../sim/Simulation.ts';
@@ -23,9 +24,8 @@ export class UndergroundRenderer {
   private grid!: HTMLCanvasElement;
   private paintedVersion = -1;
   private paintedChambers = -1;
-  private scale = 1;
-  private offsetX = 0;
-  private offsetY = 0;
+  /** Zoom y desplazamiento de esta vista (Fase 6). */
+  camera!: Camera;
 
   constructor(canvas: HTMLCanvasElement, sim: Simulation) {
     this.canvas = canvas;
@@ -38,6 +38,9 @@ export class UndergroundRenderer {
 
   setSimulation(sim: Simulation): void {
     this.sim = sim;
+    const dims = sim.underground;
+    if (!this.camera) this.camera = new Camera(dims.width, dims.height, 0.98);
+    else this.camera.setWorld(dims.width, dims.height);
     const ug = sim.underground;
     this.grid = document.createElement('canvas');
     this.grid.width = ug.width;
@@ -50,15 +53,13 @@ export class UndergroundRenderer {
     const rect = this.canvas.getBoundingClientRect();
     this.canvas.width = Math.max(1, Math.round(rect.width * dpr));
     this.canvas.height = Math.max(1, Math.round(rect.height * dpr));
-    const ug = this.sim.underground;
-    this.scale = Math.min(this.canvas.width / ug.width, this.canvas.height / ug.height) * 0.98;
-    this.offsetX = (this.canvas.width - ug.width * this.scale) / 2;
-    this.offsetY = (this.canvas.height - ug.height * this.scale) / 2;
+    this.camera.setView(this.canvas.width, this.canvas.height);
   }
 
+  /** Coordenadas de pantalla (CSS px relativos al canvas) → mundo. */
   screenToWorld(px: number, py: number): { x: number; y: number } {
     const dpr = window.devicePixelRatio || 1;
-    return { x: (px * dpr - this.offsetX) / this.scale, y: (py * dpr - this.offsetY) / this.scale };
+    return this.camera.screenToWorld(px * dpr, py * dpr);
   }
 
   render(selectedId: number | null): void {
@@ -69,7 +70,8 @@ export class UndergroundRenderer {
     const l = sim.environment.light;
     ctx.fillStyle = `rgb(${Math.round(11 + 16 * l)},${Math.round(14 + 26 * l)},${Math.round(18 + 38 * l)})`;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    ctx.setTransform(this.scale, 0, 0, this.scale, this.offsetX, this.offsetY);
+    const cam = this.camera;
+    ctx.setTransform(cam.scale, 0, 0, cam.scale, cam.offsetX, cam.offsetY);
 
     if (ug.version !== this.paintedVersion || ug.chambers.length !== this.paintedChambers) this.paintGrid();
     ctx.imageSmoothingEnabled = false;

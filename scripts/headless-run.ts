@@ -1,24 +1,33 @@
 /**
  * Ejecuta la simulación sin interfaz e imprime una tabla de evolución.
- * Uso: node --run sim -- [--ticks 36000] [--seed 1337] [--every 1800]
+ * Uso: node --run sim -- [--ticks 36000] [--seed 1337] [--every 1800] [--load partida.anthill.gz] [--save salida.anthill.gz]
+ *   --load continúa una partida guardada (desde la interfaz o con --save); --save
+ *   guarda la partida al terminar (se abre en la interfaz: Partida → Abrir archivo).
  * Cámaras: R real · C cría · A almacén · D descanso · X residuos (* = excavándose)
- * Muertes: hambre / vejez / intemperie. T: aire / suelo (°C) en el momento de la muestra.
+ * Muertes: hambre / vejez / intemperie / depredación / combate. T: aire / suelo (°C) en el momento de la muestra.
  */
+import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { SEASON_LABELS, WEATHER_LABELS } from '../src/ecosystem/climate.ts';
 import { Simulation } from '../src/sim/Simulation.ts';
+import { gunzipText, gzipText } from '../src/sim/snapshot.ts';
 
 const { values } = parseArgs({
   options: {
     ticks: { type: 'string', default: '36000' },
     seed: { type: 'string', default: '1337' },
     every: { type: 'string', default: '1800' },
+    load: { type: 'string' },
+    save: { type: 'string' },
   },
 });
 
 const ticks = Number(values.ticks);
 const every = Number(values.every);
-const sim = new Simulation({ seed: Number(values.seed) });
+const sim = values.load
+  ? Simulation.fromSnapshot(JSON.parse(await gunzipText(readFileSync(values.load))))
+  : new Simulation({ seed: Number(values.seed) });
+if (values.load) console.log(`Partida cargada: semilla ${sim.config.seed}, día ${sim.day()} (tick ${sim.tick}).`);
 
 const rows: Record<string, string | number>[] = [];
 const t0 = performance.now();
@@ -54,3 +63,8 @@ for (let t = 0; t < ticks; t += every) {
 const ms = performance.now() - t0;
 console.table(rows);
 console.log(`${ticks} ticks en ${ms.toFixed(0)} ms (${((ticks / ms) * 1000).toFixed(0)} ticks/s)`);
+if (values.save) {
+  const gz = await gzipText(JSON.stringify(sim.toSnapshot()));
+  writeFileSync(values.save, gz);
+  console.log(`Partida guardada en ${values.save} (${Math.round(gz.length / 1024)} KB, día ${sim.day()}).`);
+}

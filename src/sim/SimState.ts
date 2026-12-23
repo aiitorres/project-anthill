@@ -117,4 +117,9 @@ export interface SimState {
 export interface System {
   readonly name: string;
   update(state: SimState): void;
+  /**
+   * Opcional (Fase 6): se llama tras cargar una partida, para que el sistema
+   * reconstruya su estado interno a partir del estado de la simulación.
+   */
+  onRestore?(state: SimState): void;
 }

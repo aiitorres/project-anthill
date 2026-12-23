@@ -34,11 +34,16 @@ colonia, más soldados cría.
 | `node --run dev` | Servidor de desarrollo → http://localhost:5173 (`?seed=N` para fijar el mundo) |
 | `node --run test` | Pruebas automatizadas |
 | `node --run sim -- --ticks 72000 --seed 7` | Simulación sin interfaz con tabla de evolución (72 000 ticks = 1 año) |
+| `node --run sim -- --ticks 72000 --save p.anthill.gz` | Igual, y guarda la partida al terminar (`--load` la continúa; se abre en la interfaz) |
 | `node --run build` | Build estático en `dist/` |
 | `node --run check:ui -- captura.png` | Prueba de humo en Chrome real (requiere playwright-core; ver el script) |
 
 ## Controles
 `Espacio` pausa · `1`–`5` velocidad (1×–20×) · `V` alterna superficie / subterráneo · `R` reiniciar · clic en una hormiga para inspeccionarla · `Esc` deseleccionar.
+
+Cámara: rueda o `+`/`-` para el zoom · arrastrar para desplazar · `0` mapa completo · `F` seguir a la hormiga seleccionada.
+
+Partida (menú **Partida**): `Ctrl+S` guardar en el navegador · `Ctrl+O` cargar · descargar y abrir archivos `.anthill.gz` · exportar las estadísticas a CSV.
 
 ## Documentación
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): arquitectura, capas y cómo extender.

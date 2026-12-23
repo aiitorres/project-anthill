@@ -143,6 +143,105 @@ try {
   await page.keyboard.press('v');
   check((await page.evaluate(() => (window as any).__anthill.currentView)) === 'surface', 'la tecla V vuelve a Superficie');
 
+  // ── Fase 6: cámara ──
+  const cam = () =>
+    page.evaluate(() => {
+      const c = (window as any).__anthill.renderer.camera;
+      return { zoom: c.zoom as number, cx: c.cx as number, cy: c.cy as number };
+    });
+  const box = (await page.locator('canvas.surface').boundingBox())!;
+  const mid = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(mid.x, mid.y);
+  await page.mouse.wheel(0, -600);
+  await page.waitForTimeout(150);
+  const zoomed = await cam();
+  check(zoomed.zoom > 1.5, `la rueda acerca la vista (zoom ${zoomed.zoom.toFixed(2)})`);
+  await page.mouse.down();
+  await page.mouse.move(mid.x + 120, mid.y + 60, { steps: 6 });
+  await page.mouse.up();
+  const panned = await cam();
+  check(panned.cx < zoomed.cx && panned.cy < zoomed.cy, 'arrastrar desplaza la vista');
+  const zoomText = await page.textContent('.camera-controls .zoom');
+  check(/\d+ %/.test(zoomText ?? '') && zoomText !== '100 %', `indicador de zoom (${zoomText})`);
+  await page.keyboard.press('0');
+  check((await cam()).zoom === 1, 'la tecla 0 vuelve a ver el mapa completo');
+
+  // Seguir a una hormiga (F): la cámara se centra en ella.
+  await page.evaluate(() => {
+    const app = (window as any).__anthill;
+    const sim = app.simulation;
+    app.selectedId = (sim.ants.find((a: any) => a.layer === 'surface' && a.caste !== 'queen') ?? sim.ants[0]).id;
+    app.runner.paused = false;
+  });
+  await page.keyboard.press('f');
+  await page.waitForTimeout(600);
+  const follow = await page.evaluate(() => {
+    const app = (window as any).__anthill;
+    const ant = app.simulation.ants.find((a: any) => a.id === app.selectedId);
+    const c = (app.currentView === 'surface' ? app.renderer : app.underground).camera;
+    return ant ? { d: Math.hypot(c.cx - ant.x, c.cy - ant.y), zoom: c.zoom, following: app.following } : null;
+  });
+  check(!!follow && follow.following && follow.zoom >= 3 && follow.d < 3, `seguir centra la cámara en la hormiga (${JSON.stringify(follow)})`);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('0');
+  if ((await page.evaluate(() => (window as any).__anthill.currentView)) !== 'surface') await page.keyboard.press('v');
+
+  // ── Fase 6: guardar y cargar ──
+  const pause = (v: boolean) => page.evaluate((v) => ((window as any).__anthill.runner.paused = v), v);
+  const fp = () => page.evaluate(() => (window as any).__anthill.simulation.fingerprint() as string);
+  await pause(true);
+  const savedFp = await fp();
+  await page.keyboard.press('Control+s');
+  await page.waitForFunction(() => !!localStorage.getItem('anthill:save'), null, { timeout: 5000 });
+  check(true, 'Ctrl+S guarda la partida en el navegador');
+  await pause(false);
+  await page.waitForTimeout(700);
+  check((await fp()) !== savedFp, 'la partida sigue avanzando tras guardar');
+  await pause(true);
+  await page.keyboard.press('Control+o');
+  await page.waitForFunction((f) => (window as any).__anthill.simulation.fingerprint() === f, savedFp, { timeout: 5000 });
+  check(true, 'Ctrl+O recupera exactamente el estado guardado');
+  check(((await page.textContent('.toast')) ?? '').includes('Partida cargada'), 'aviso de partida cargada');
+
+  // Descargar y volver a abrir el archivo; exportar CSV.
+  const menuItem = async (text: string) => {
+    await page.click('.menu > summary');
+    await page.click(`.menu-item:text-is("${text}")`);
+  };
+  const [dl] = await Promise.all([page.waitForEvent('download'), menuItem('Descargar partida…')]);
+  const file = `${shot}.anthill.gz`;
+  await dl.saveAs(file);
+  check(dl.suggestedFilename().endsWith('.anthill.gz'), `descarga la partida (${dl.suggestedFilename()})`);
+  await page.keyboard.press('r');
+  await page.setInputFiles('.menu input[type=file]', file);
+  await page.waitForFunction((f) => (window as any).__anthill.simulation.fingerprint() === f, savedFp, { timeout: 5000 });
+  check(true, 'abrir el archivo descargado restaura la partida');
+  const [csvDl] = await Promise.all([page.waitForEvent('download'), menuItem('Exportar estadísticas (CSV)')]);
+  const csvPath = `${shot}.csv`;
+  await csvDl.saveAs(csvPath);
+  const csv = (await import('node:fs')).readFileSync(csvPath, 'utf8');
+  const lines = csv.trim().split('\n');
+  check(lines[0]!.startsWith('day,tick,population') && lines.length > 2, `CSV de estadísticas (${lines.length} filas)`);
+
+  // ── Fase 6: registro, rango, castas ──
+  const chips = await page.locator('.card.events .chip').count();
+  const logItems = await page.locator('.card.events .event-log li').count();
+  check(chips === 4 && logItems >= 1, `registro de eventos con filtros (${chips} filtros, ${logItems} entradas)`);
+  await page.click('.card.events .chip:has-text("Clima")');
+  await page.waitForTimeout(400);
+  check((await page.locator('.card.events .chip.active').count()) === 3, 'un filtro se puede desactivar');
+  await page.click('.range-select .seg:text-is("2 d")');
+  check((await page.locator('.range-select .seg.active').textContent()) === '2 d', 'selector de rango de las gráficas');
+  const casteChart = await page.locator('.card:has(.card-title:text-is("Historia · castas")) canvas').count();
+  check(casteChart === 1, 'gráfica por castas');
+  await pause(false);
+
+  // Captura con zoom sobre el nido.
+  await page.mouse.move(mid.x, mid.y);
+  await page.mouse.wheel(0, -500);
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: shot.replace(/\.png$/, '-zoom.png') });
+  await page.keyboard.press('0');
   await page.waitForTimeout(1500);
   await page.screenshot({ path: shot });
   console.log(`captura: ${shot}`);

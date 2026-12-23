@@ -6,6 +6,12 @@ export interface ControlsHandlers {
   onTogglePause(): void;
   onSpeed(speed: number): void;
   onReset(seed: number): void;
+  /** Partida (Fase 6). */
+  onSave(): void;
+  onLoad(): void;
+  onDownload(): void;
+  onOpenFile(file: File): void;
+  onExportCsv(): void;
 }
 
 /** Barra superior: reloj, pausa, velocidad y reinicio con semilla. */
@@ -49,11 +55,48 @@ export class ControlsBar {
       },
     });
 
+    // Menú de partida: guardar/cargar en el navegador, archivo y CSV.
+    const fileInput = h('input', { type: 'file', accept: '.gz,.json,application/gzip,application/json', class: 'hidden-file' });
+    fileInput.addEventListener('change', () => {
+      const f = fileInput.files?.[0];
+      if (f) handlers.onOpenFile(f);
+      fileInput.value = '';
+    });
+    const menu = h('details', { class: 'menu' }) as HTMLDetailsElement;
+    const item = (text: string, title: string, action: () => void) =>
+      h('button', {
+        class: 'menu-item',
+        text,
+        title,
+        onclick: () => {
+          menu.open = false;
+          action();
+        },
+      });
+    menu.append(
+      h('summary', { class: 'btn', text: 'Partida ▾', title: 'Guardar, cargar y exportar' }),
+      h('div', { class: 'menu-list' }, [
+        item('Guardar en el navegador', 'Guarda la partida en este navegador (Ctrl+S)', () => handlers.onSave()),
+        item('Cargar del navegador', 'Carga la última partida guardada (Ctrl+O)', () => handlers.onLoad()),
+        h('hr'),
+        item('Descargar partida…', 'Descarga un archivo .anthill.gz', () => handlers.onDownload()),
+        item('Abrir archivo…', 'Abre una partida descargada', () => fileInput.click()),
+        h('hr'),
+        item('Exportar estadísticas (CSV)', 'Historial completo en CSV', () => handlers.onExportCsv()),
+      ]),
+      fileInput,
+    );
+
     this.root = h('header', { class: 'topbar' }, [
       h('div', { class: 'brand' }, [h('span', { class: 'logo' }), h('span', { text: 'PROJECT ANTHILL' })]),
       h('div', { class: 'clock-box' }, [this.clock, this.weather, this.tps]),
-      h('div', { class: 'controls' }, [this.pauseBtn, speeds, h('span', { class: 'sep' }), this.seedInput, reset, random]),
+      h('div', { class: 'controls' }, [this.pauseBtn, speeds, h('span', { class: 'sep' }), this.seedInput, reset, random, h('span', { class: 'sep' }), menu]),
     ]);
+  }
+
+  /** Muestra la semilla de una partida cargada. */
+  setSeed(seed: number): void {
+    this.seedInput.value = String(seed);
   }
 
   currentSeed(): number {

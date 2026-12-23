@@ -39,6 +39,12 @@ export class NestSystem implements System {
   private remaining = 0;
   private completeSeen = new Set<number>();
 
+  /** Al cargar: las cámaras ya terminadas no vuelven a anunciarse. */
+  onRestore(s: SimState): void {
+    this.completeSeen = new Set(s.underground.chambers.filter((c) => c.complete).map((c) => c.id));
+    this.lastVersion = -1;
+  }
+
   update(s: SimState): void {
     const ug = s.underground;
     const cfg = s.config;

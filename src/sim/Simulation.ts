@@ -12,9 +12,9 @@ import { CombatSystem } from '../systems/CombatSystem.ts';
 import { RivalSystem } from '../systems/RivalSystem.ts';
 import { ThreatSystem } from '../systems/ThreatSystem.ts';
 import { buildInitialNest } from '../ecosystem/nestPlanner.ts';
-import type { ChamberKind, Underground } from '../ecosystem/Underground.ts';
+import { Underground, type ChamberKind } from '../ecosystem/Underground.ts';
 import { PheromoneField, type PheromoneMap } from '../ecosystem/PheromoneField.ts';
-import type { World } from '../ecosystem/World.ts';
+import { World } from '../ecosystem/World.ts';
 import { generateWorld, placeRivalNest } from '../ecosystem/worldgen.ts';
 import { StatsRecorder } from '../stats/StatsRecorder.ts';
 import { BehaviorSystem } from '../systems/BehaviorSystem.ts';
@@ -28,7 +28,10 @@ import { PheromoneSystem } from '../systems/PheromoneSystem.ts';
 import { StatsSystem, takeSample } from '../systems/StatsSystem.ts';
 import { VegetationSystem } from '../systems/VegetationSystem.ts';
 import { initialEnvironment, type Environment } from '../ecosystem/climate.ts';
+import { EventLog } from '../stats/EventLog.ts';
+import { PLAYER_COLONY } from './colonies.ts';
 import { makeConfig, type ConfigOverrides, type SimConfig } from './config.ts';
+import { decodeInto, encodeArray, SAVE_FORMAT, SAVE_VERSION, validateSnapshot, type EncodedPheromones, type Snapshot } from './snapshot.ts';
 import type { NestStatus, SimEvents, SimState, System } from './SimState.ts';
 
 export interface SimulationOptions {
@@ -38,6 +41,11 @@ export interface SimulationOptions {
   underground?: Underground;
   /** Si es false, no se crea la colonia inicial (reina, adultas ni cría). */
   spawnInitialAnts?: boolean;
+  /**
+   * Uso interno de `fromSnapshot`: crea la simulación vacía (sin colonias,
+   * sin muestras ni actualizaciones iniciales) para rellenarla con una partida.
+   */
+  restoring?: boolean;
 }
 
 /**
@@ -66,8 +74,8 @@ export class Simulation implements SimState {
   brood: Brood[] = [];
   corpses: Corpse[] = [];
   nestStatus: NestStatus = emptyNestStatus();
-  /** Registro legible de ataques y amenazas (para la UI; no afecta a la simulación). */
-  readonly threatLog: { tick: number; text: string }[] = [];
+  /** Registro legible de lo que pasa (Fase 6); solo escucha eventos, no afecta a la simulación. */
+  readonly eventLog: EventLog;
   tick = 0;
   private nextAntId = 1;
   private nextBroodId = 1;
@@ -107,30 +115,14 @@ export class Simulation implements SimState {
       new StatsSystem(),
     ];
 
-    this.logThreats();
+    this.eventLog = new EventLog(() => this.tick);
+    this.eventLog.attach(this.events, PLAYER_COLONY);
+    if (options.restoring) return;
     environmentSystem.update(this); // clima y velocidades válidos antes del primer tick
     nestSystem.update(this); // capacidades y demanda válidas antes del primer tick
     if (options.spawnInitialAnts !== false) this.foundColony();
     this.foundRivals();
     this.stats.record(takeSample(this));
-  }
-
-  /** Traduce los eventos de amenaza a entradas del registro (acotado a 40). */
-  private logThreats(): void {
-    const log = (text: string) => {
-      this.threatLog.push({ tick: this.tick, text });
-      if (this.threatLog.length > 40) this.threatLog.shift();
-    };
-    this.events.on('predator:arrived', (e) => log(`Llega una araña (#${e.predatorId})`));
-    this.events.on('predator:left', (e) => log(`La araña #${e.predatorId} se marcha (${e.eaten} presas)`));
-    this.events.on('predator:killed', (e) =>
-      log(e.colonyId === 1 ? `¡Abatimos a la araña #${e.predatorId}!` : `La araña #${e.predatorId} muere (colonia ${e.colonyId ?? '—'})`),
-    );
-    this.events.on('combat:kill', (e) => {
-      if (e.victimColony === 1) log(e.killerColony === null ? 'Una araña mata a una de las nuestras' : 'Una rival mata a una de las nuestras');
-      else if (e.killerColony === 1) log('Abatimos a una hormiga rival');
-    });
-    this.events.on('rival:extinct', (e) => log(`La colonia rival ${e.colonyId - 1} se ha extinguido`));
   }
 
   /**
@@ -321,6 +313,150 @@ export class Simulation implements SimState {
 
   day(): number {
     return Math.floor(this.tick / this.config.ticksPerDay) + 1;
+  }
+
+  // ── Guardar y cargar (Fase 6) ────────────────────────────────
+
+  /**
+   * Todo el estado como datos planos (copias: el resultado no comparte
+   * objetos con la simulación). Ver `snapshot.ts`.
+   */
+  toSnapshot(): Snapshot {
+    const clone = <T>(v: T): T => structuredClone(v);
+    const encPher = (m: PheromoneMap): EncodedPheromones => ({
+      home: encodeArray(m.home.data),
+      food: encodeArray(m.food.data),
+      alarm: encodeArray(m.alarm.data),
+    });
+    const { world: w, underground: ug } = this;
+    const colony: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(this.colony)) if (k !== 'nest' && k !== 'id') colony[k] = clone(v);
+    return {
+      format: SAVE_FORMAT,
+      version: SAVE_VERSION,
+      savedAt: new Date().toISOString(),
+      config: clone(this.config),
+      tick: this.tick,
+      rng: this.rng.getState(),
+      nextIds: { ant: this.nextAntId, brood: this.nextBroodId, corpse: this.nextCorpseId, predator: this.nextPredatorId },
+      world: {
+        width: w.width,
+        height: w.height,
+        nest: { ...w.nest },
+        obstacles: encodeArray(w.obstacles),
+        food: encodeArray(w.food),
+        depth: encodeArray(w.depth),
+        flooded: encodeArray(w.flooded),
+        plants: clone(w.plants),
+        foodTotal: w.totalFood(),
+      },
+      underground: {
+        width: ug.width,
+        height: ug.height,
+        cells: encodeArray(ug.cells),
+        chamberOf: encodeArray(ug.chamberOf),
+        plannedFor: encodeArray(ug.plannedFor),
+        digProgress: encodeArray(ug.digProgress),
+        chambers: clone(ug.chambers),
+        version: ug.version,
+        nextChamberId: ug.nextChamberIdValue(),
+      },
+      environment: { ...this.environment },
+      colony,
+      pheromones: encPher(this.pheromones),
+      rivals: this.rivals.map((r) => ({
+        id: r.id,
+        nest: { ...r.nest },
+        pheromones: encPher(r.pheromones),
+        ants: clone(r.ants),
+        food: r.food,
+        consumed: r.consumed,
+        foodDelivered: r.foodDelivered,
+        births: r.births,
+        deaths: { ...r.deaths },
+        spawnProgress: r.spawnProgress,
+        threat: r.threat,
+        extinctAtTick: r.extinctAtTick,
+      })),
+      ants: clone(this.ants),
+      brood: clone(this.brood),
+      corpses: clone(this.corpses),
+      predators: clone(this.predators),
+      nestStatus: clone(this.nestStatus),
+      stats: this.stats.exportState(),
+      eventLog: clone([...this.eventLog.all()]),
+    };
+  }
+
+  /**
+   * Reconstruye una simulación a partir de una partida guardada. Seguir
+   * desde aquí da exactamente la misma evolución que la partida original.
+   */
+  static fromSnapshot(data: unknown): Simulation {
+    const snap = validateSnapshot(structuredClone(data));
+    const sw = snap.world;
+    const world = new World(sw.width, sw.height, { ...sw.nest });
+    decodeInto(sw.obstacles, world.obstacles);
+    decodeInto(sw.food, world.food);
+    decodeInto(sw.depth, world.depth);
+    decodeInto(sw.flooded, world.flooded);
+    world.plants.push(...sw.plants);
+    world.recount(sw.foodTotal);
+
+    const su = snap.underground;
+    const underground = new Underground(su.width, su.height);
+    decodeInto(su.cells, underground.cells);
+    decodeInto(su.chamberOf, underground.chamberOf);
+    decodeInto(su.plannedFor, underground.plannedFor);
+    decodeInto(su.digProgress, underground.digProgress);
+    underground.restoreMeta(su.chambers, su.version, su.nextChamberId);
+
+    const sim = new Simulation(snap.config, { world, underground, spawnInitialAnts: false, restoring: true });
+    const loadPher = (m: PheromoneMap, enc: EncodedPheromones) => {
+      for (const k of ['home', 'food', 'alarm'] as const) {
+        decodeInto(enc[k], m[k].data);
+        m[k].refreshActive();
+      }
+    };
+    sim.tick = snap.tick;
+    sim.rng.setState(snap.rng);
+    sim.nextAntId = snap.nextIds.ant;
+    sim.nextBroodId = snap.nextIds.brood;
+    sim.nextCorpseId = snap.nextIds.corpse;
+    sim.nextPredatorId = snap.nextIds.predator;
+    Object.assign(sim.environment, snap.environment);
+    Object.assign(sim.colony, snap.colony);
+    loadPher(sim.pheromones, snap.pheromones);
+    const { width: w, height: h } = world;
+    const c = sim.config;
+    for (const r of snap.rivals) {
+      const rival = createRivalColony(r.id, r.nest, {
+        home: new PheromoneField(w, h, c.pheromones.home),
+        food: new PheromoneField(w, h, c.pheromones.food),
+        alarm: new PheromoneField(w, h, c.pheromones.alarm),
+      }, r.food);
+      loadPher(rival.pheromones, r.pheromones);
+      Object.assign(rival, {
+        ants: r.ants,
+        consumed: r.consumed,
+        foodDelivered: r.foodDelivered,
+        births: r.births,
+        deaths: r.deaths,
+        spawnProgress: r.spawnProgress,
+        threat: r.threat,
+        extinctAtTick: r.extinctAtTick,
+      });
+      sim.rivals.push(rival);
+    }
+    sim.ants = snap.ants;
+    sim.brood = snap.brood;
+    sim.corpses = snap.corpses ?? [];
+    sim.predators = snap.predators ?? [];
+    sim.nestStatus = snap.nestStatus ?? emptyNestStatus();
+    sim.stats.importState(snap.stats);
+    sim.eventLog.load(snap.eventLog ?? [], sim.environment.weather === 'rain', world.floodedCells() > 0);
+    for (const sys of sim.systems) sys.onRestore?.(sim);
+    return sim;
   }
 
   /** Huella compacta del estado (pruebas de determinismo). */

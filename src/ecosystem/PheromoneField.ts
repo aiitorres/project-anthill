@@ -39,6 +39,11 @@ export class PheromoneField {
     this.active = true;
   }
 
+  /** Tras copiar datos en `data` (al cargar una partida): recalcula si hay feromona. */
+  refreshActive(): void {
+    this.active = this.data.some((v) => v !== 0);
+  }
+
   /** ¿Puede haber feromona en el campo? (false = todo a 0). */
   isActive(): boolean {
     return this.active;

@@ -1,6 +1,6 @@
 # PROJECT_STATUS
 
-_Última actualización: 2026-12-23 · Fase actual: **5 completada** · Próxima: **Fase 6** (pendiente de autorización)_
+_Última actualización: 2026-12-23 · Fase actual: **6 completada** · Próxima: **Fase 7** (pendiente de autorización)_
 
 ## Roadmap por fases
 
@@ -11,10 +11,41 @@ _Última actualización: 2026-12-23 · Fase actual: **5 completada** · Próxima
 | **3. Hormiguero subterráneo** | Rejilla subterránea, excavación por obreras, túneles, cámara real, cámaras de cría, almacenes, cámaras de descanso, zona de residuos (cadáveres), vista subterránea | ✅ Completada |
 | **4. Ecosistema dinámico** | Ciclo día/noche, estaciones, clima (la lluvia borra feromonas; la temperatura afecta a la evaporación y la actividad), vegetación que produce alimento, agua | ✅ Completada |
 | **5. Amenazas** | Depredadores, soldados, feromona de alarma, evasión de amenazas, colonias rivales con territorio y combate | ✅ Completada |
-| **6. UI y estadísticas avanzadas** | Zoom y desplazamiento, historial extendido, registro de eventos, guardar y cargar partida (serialización), exportar datos | ⏭ Siguiente (no se empieza sin autorización) |
-| **7. Escala y rendimiento** | Rejilla espacial, simulación en un Web Worker, presupuestos de rendimiento, comprobación de tipos en CI | Pendiente |
+| **6. UI y estadísticas avanzadas** | Zoom y desplazamiento, historial extendido, registro de eventos, guardar y cargar partida (serialización), exportar datos | ✅ Completada |
+| **7. Escala y rendimiento** | Rejilla espacial, simulación en un Web Worker, presupuestos de rendimiento, comprobación de tipos en CI | ⏭ Siguiente (no se empieza sin autorización) |
 
 ## ✅ Funcionalidades terminadas
+
+### Fase 6 · UI y estadísticas avanzadas
+
+**Guardar y cargar partida** (`sim/snapshot.ts`, `Simulation.toSnapshot` / `Simulation.fromSnapshot`)
+- La partida se guarda **entera**: configuración, tick, estado del RNG, contadores de ids, el mundo (rejillas en base64 exacto, plantas), el hormiguero (rejillas, cámaras, versión), el clima, la colonia, las feromonas de todas las colonias, las colonias rivales, hormigas, cría, cadáveres, arañas, el estado del hormiguero, el historial de estadísticas y el registro de eventos.
+- **Cargar y seguir da exactamente la misma partida que no haberla guardado.** Lo prueba la comparación del estado completo, no solo la huella, tras miles de ticks con arañas y rivales.
+- Estado oculto tratado: el total de alimento en caché de `World` (se guarda tal cual: recalcularlo cambiaba la partida en la novena cifra), el contador de cámaras del hormiguero, si cada campo de feromona está vacío, y el estado interno de `NestSystem` (nuevo gancho opcional `System.onRestore`, para no volver a anunciar cámaras ya terminadas).
+- Formato versionado (`format: 'anthill-save'`, `version: 1`), con validación y mensajes legibles para archivos ajenos, incompletos o de una versión futura.
+- Comprimido con gzip (`CompressionStream`, en el navegador y en Node): una partida de 2 días ocupa unos 170 KB.
+- Interfaz: menú **Partida** → guardar y cargar en el navegador (`localStorage`, también **Ctrl+S** / **Ctrl+O**), descargar un archivo `.anthill.gz` y abrirlo.
+- Sin interfaz: `node --run sim -- --save partida.anthill.gz` guarda al terminar y `--load` continúa una partida (también una descargada desde el navegador).
+
+**Cámara** (`ui/render/Camera.ts`)
+- Zoom con la rueda (de 1× a 12×, fijo el punto bajo el cursor), con los botones − / + y con las teclas `+` y `-`. Arrastrar desplaza la vista; el mapa no puede salirse de ella.
+- **Ajustar** (tecla `0`) vuelve al mapa completo. Cada vista (superficie y subterráneo) tiene su cámara.
+- **Seguir** (tecla `F`): la cámara acompaña a la hormiga seleccionada, también al cambiar de capa (la vista cambia sola entre superficie y subterráneo). Arrastrar o `Esc` lo desactiva.
+- Un clic solo selecciona si no ha habido arrastre.
+
+**Registro de eventos** (`stats/EventLog.ts`, panel `EventLogPanel`)
+- Sustituye al registro de ataques de la Fase 5. Traduce los eventos de dominio a frases en 4 categorías: colonia (muerte de la reina, extinción, descubrimientos, nacimiento de soldados), hormiguero (cámaras planificadas y terminadas), clima (estaciones, lluvia, charcos) y amenazas.
+- Filtros por categoría; guarda las 400 últimas entradas y se guarda con la partida. Solo escucha eventos: no afecta al determinismo.
+
+**Historial y exportación**
+- Selector de **rango** para todas las gráficas: toda la partida, últimos 10 días o últimos 2.
+- Nueva gráfica **Historia · castas** (obreras, nodrizas, exploradoras y soldados).
+- **Exportar estadísticas (CSV)** (`stats/export.ts`): una fila por muestra, con día, todas las métricas y una columna por casta.
+
+**Pruebas** (14 nuevas; 130 en total)
+- `tests/persistence.test.ts`: ida y vuelta idéntica; cargar y seguir da la misma evolución (estado completo, con amenazas); historial, registro y hormiguero conservados; la copia no comparte objetos; no se re-anuncian cámaras; rechazo de archivos inválidos o futuros; gzip sin pérdidas.
+- `tests/camera.test.ts`: ajuste y centrado, pantalla ↔ mundo inversas, zoom con el punto fijo, límites de zoom y de desplazamiento, seguir y reiniciar; CSV.
+- Prueba de humo: 37 comprobaciones en Chrome real (antes 22), entre ellas rueda, arrastre, `0`, seguir, Ctrl+S/Ctrl+O con la misma huella, descargar y abrir el archivo, CSV, filtros del registro, rango y gráfica por castas.
 
 ### Fase 5 · Amenazas
 
@@ -311,7 +342,7 @@ _Última actualización: 2026-12-23 · Fase actual: **5 completada** · Próxima
 - `node --run test`, `node --run check:ui`, `node --run sim` y `node --run build`.
 
 ## ⏳ Funcionalidades pendientes
-- Zoom y desplazamiento, guardar y cargar partida, registro de eventos (Fase 6).
+- Simulación en un Web Worker, presupuestos de rendimiento y comprobación de tipos (Fase 7).
 - Posibles ampliaciones fuera del roadmap actual: vuelos nupciales y reinas nuevas, polietismo por edad, varias entradas al hormiguero, remodelación o abandono de cámaras.
 
 ## 🐞 Errores conocidos y limitaciones
@@ -336,7 +367,11 @@ _Última actualización: 2026-12-23 · Fase actual: **5 completada** · Próxima
 | 17 | Las arañas no distinguen el día de la noche, y solo hay un tipo de depredador. Se marchan con lluvia y el frío las ralentiza igual que a las hormigas, pero no se marchan por frío (en invierno simplemente no llegan). | Baja |
 | 18 | El combate es por pares (cada hormiga tiene un solo `foe`); varias soldados contra una araña suman su daño, pero la araña solo ataca a su presa. No hay heridas permanentes: la salud se regenera fuera del combate. | Baja |
 | 19 | La amenaza percibida es global para la colonia (no se sabe *dónde* fue el ataque, salvo por la alarma); por eso la colonia puede criar soldados aunque el ataque fuera lejos y breve. | Informativa |
-| 20 | `threatLog` (registro de ataques) vive en `Simulation`, no en `SimState`, y no se guarda con la partida (cuando exista guardar). | Baja |
+| 20 | El registro de eventos vive en `Simulation` (no en `SimState`): los sistemas no pueden escribir en él directamente, solo emitir eventos. | Informativa |
+| 21 | **Guardar bloquea la interfaz un instante**: serializar y comprimir una partida grande (≈ 170 KB comprimidos, unos 3 MB de JSON) tarda unas decenas de milisegundos en el hilo principal. Con un Web Worker (Fase 7) dejaría de notarse. | Baja |
+| 22 | `localStorage` guarda **una sola partida** por navegador (la última); para más, se descargan archivos. Si el navegador no tiene espacio, se avisa del error y no se pierde la partida en curso. | Baja |
+| 23 | Las partidas guardadas incluyen la configuración completa: una partida guardada con una versión anterior del código carga con sus parámetros de entonces, pero si cambia el comportamiento ya no evolucionará igual que lo habría hecho. El número de versión del formato solo protege la estructura. | Informativa |
+| 24 | El zoom no cambia el nivel de detalle: con mucho zoom, el terreno y las feromonas se ven pixelados (una celda = un bloque). | Informativa |
 
 **Corregido en la Fase 3**: el error 2 de la Fase 2 (reservas que crecían sin límite) y el error 7 (la cría casi no se veía: ahora tiene su propia vista).
 
@@ -346,13 +381,12 @@ _Última actualización: 2026-12-23 · Fase actual: **5 completada** · Próxima
 
 No hay errores críticos abiertos.
 
-## ➡️ Próxima fase: Fase 6 · UI y estadísticas avanzadas (no se empieza sin autorización)
-1. **Cámara**: zoom con la rueda y desplazamiento arrastrando, en las dos vistas, y seguir a la hormiga seleccionada.
-2. **Guardar y cargar partida**: serializar el estado completo (entidades planas, rejillas, RNG, colonias rivales, depredadores) a JSON comprimido en `localStorage` o un archivo, con una prueba de ida y vuelta (mismo `fingerprint` tras cargar y seguir).
-3. **Registro de eventos** general (nacimientos de reina, inundaciones, estaciones, ataques…) con filtros; `threatLog` pasa a formar parte de él.
-4. **Historial extendido**: más series, selector de rango y gráficas por casta.
-5. **Exportar datos**: CSV de las estadísticas y JSON del estado.
-6. **Pruebas**: serialización, cámara (conversión pantalla ↔ mundo) y nuevas comprobaciones de humo.
+## ➡️ Próxima fase: Fase 7 · Escala y rendimiento (no se empieza sin autorización)
+1. **Simulación en un Web Worker**: la UI recibe instantáneas de solo lectura (las rejillas como transferibles), y guardar o comprimir deja de bloquear el hilo principal.
+2. **Índices**: `findAnt`, `findBrood`, `findCorpse` y `findPredator` por mapa de ids en vez de búsqueda lineal; uso del índice espacial también en la búsqueda de objetivos de nodrizas y retiradoras.
+3. **Presupuestos de rendimiento**: una prueba que falle si la partida por defecto baja de un mínimo de ticks/s, y un perfil por sistema en `headless-run`.
+4. **Escala**: probar y ajustar con miles de hormigas (mundo más grande, varias colonias rivales) y dibujo con zoom sin coste extra.
+5. **Comprobación de tipos**: `tsc --noEmit` cuando haya npm (o un sustituto), y en CI.
 
 ## 🏛 Decisiones arquitectónicas
 1. **Simulación sin DOM, UI de solo lectura.** Permite pruebas, ejecución headless y, en el futuro, un Web Worker.
@@ -386,3 +420,7 @@ No hay errores críticos abiertos.
 29. **Las soldados se rigen por la misma regla de umbral de respuesta que las demás castas** (Fase 5). La amenaza percibida es un estímulo más en `casteDemand`; no hay ninguna orden central de "crear soldados".
 30. **La conservación de masa incluye a las rivales** (`sim.foodLedger()`, Fase 5). El cuerpo de una araña abatida entra como alimento nuevo anunciado con `food:spawned`, igual que lo que producen las plantas.
 31. **Los campos de feromona saben si están vacíos** (Fase 5). Con 3 campos por colonia, recorrer rejillas vacías era el mayor coste; ahora se saltan, y la evaporación se aplica compuesta cada N ticks, con el mismo resultado.
+32. **La partida guardada es el estado completo, no una semilla más una lista de órdenes** (Fase 6). Volver a simular desde el principio sería exacto pero lento en partidas de meses; el estado completo carga al instante. Las rejillas van en base64 de sus bytes, que es exacto y compacto.
+33. **El criterio de "guardar bien" es la identidad del estado tras seguir simulando**, no la huella. La prueba compara la instantánea entera después de miles de ticks, y así encontró el único estado oculto que se perdía (el redondeo del total de alimento).
+34. **La cámara es matemática pura** (`Camera`, sin DOM) y cada renderizador tiene la suya; los renderizadores solo aplican su transformación. Así se prueba en Node y la selección con el ratón usa exactamente la misma conversión que el dibujo.
+35. **El registro de eventos solo escucha** (Fase 6): traduce eventos de dominio a texto sin que los sistemas sepan de él, y no consume el RNG, así que no puede alterar la partida.

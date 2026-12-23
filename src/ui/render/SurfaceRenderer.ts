@@ -1,3 +1,4 @@
+import { Camera } from './Camera.ts';
 import type { Ant } from '../../entities/Ant.ts';
 import { POND_CELL } from '../../ecosystem/World.ts';
 import { findAnyAnt } from '../../sim/colonies.ts';
@@ -28,9 +29,8 @@ export class SurfaceRenderer {
   private terrain!: HTMLCanvasElement;
   private dynamic!: HTMLCanvasElement;
   private dynamicImage!: ImageData;
-  private scale = 1;
-  private offsetX = 0;
-  private offsetY = 0;
+  /** Zoom y desplazamiento de esta vista (Fase 6). */
+  camera!: Camera;
   overlay: OverlayOptions = { homeTrail: true, foodTrail: true, alarm: true, territory: true };
 
   constructor(canvas: HTMLCanvasElement, sim: Simulation) {
@@ -44,6 +44,9 @@ export class SurfaceRenderer {
 
   setSimulation(sim: Simulation): void {
     this.sim = sim;
+    const dims = sim.world;
+    if (!this.camera) this.camera = new Camera(dims.width, dims.height, 1);
+    else this.camera.setWorld(dims.width, dims.height);
     const { width, height } = sim.world;
     this.terrain = makeCanvas(width, height);
     this.dynamic = makeCanvas(width, height);
@@ -57,16 +60,13 @@ export class SurfaceRenderer {
     const rect = this.canvas.getBoundingClientRect();
     this.canvas.width = Math.max(1, Math.round(rect.width * dpr));
     this.canvas.height = Math.max(1, Math.round(rect.height * dpr));
-    const { width, height } = this.sim.world;
-    this.scale = Math.min(this.canvas.width / width, this.canvas.height / height);
-    this.offsetX = (this.canvas.width - width * this.scale) / 2;
-    this.offsetY = (this.canvas.height - height * this.scale) / 2;
+    this.camera.setView(this.canvas.width, this.canvas.height);
   }
 
   /** Coordenadas de pantalla (CSS px relativos al canvas) → mundo. */
   screenToWorld(px: number, py: number): { x: number; y: number } {
     const dpr = window.devicePixelRatio || 1;
-    return { x: (px * dpr - this.offsetX) / this.scale, y: (py * dpr - this.offsetY) / this.scale };
+    return this.camera.screenToWorld(px * dpr, py * dpr);
   }
 
   render(selectedId: number | null): void {
@@ -75,7 +75,8 @@ export class SurfaceRenderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#0b0e12';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    ctx.setTransform(this.scale, 0, 0, this.scale, this.offsetX, this.offsetY);
+    const cam = this.camera;
+    ctx.setTransform(cam.scale, 0, 0, cam.scale, cam.offsetX, cam.offsetY);
 
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.terrain, 0, 0, width, height);

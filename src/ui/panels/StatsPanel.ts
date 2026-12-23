@@ -1,3 +1,6 @@
+import type { NumericStatKey } from '../../stats/StatsRecorder.ts';
+import { EventLogPanel } from './EventLogPanel.ts';
+import type { EventCategory } from '../../stats/EventLog.ts';
 import { STATE_LABELS } from '../../behavior/registry.ts';
 import { BROOD_LABELS, BROOD_STAGES } from '../../entities/Brood.ts';
 import { CASTE_LABELS, type Caste } from '../../entities/castes.ts';
@@ -9,6 +12,15 @@ import { NestPanel } from './NestPanel.ts';
 import { QueenPanel } from './QueenPanel.ts';
 
 /** Barra lateral de métricas. Se refresca a baja frecuencia (no por frame). */
+const RANGES: [number, string][] = [
+  [0, 'Todo'],
+  [10, '10 d'],
+  [2, '2 d'],
+];
+const CHART_CASTES: Caste[] = ['worker', 'nurse', 'scout', 'soldier'];
+
+const THREAT_ONLY: ReadonlySet<EventCategory> = new Set(['threat']);
+
 export class StatsPanel {
   readonly root: HTMLElement;
   private els: Record<string, HTMLElement> = {};
@@ -21,6 +33,11 @@ export class StatsPanel {
   private foodChart: LineChart;
   private climateChart: LineChart;
   private conflictChart: LineChart;
+  private casteChart: LineChart;
+  private events = new EventLogPanel();
+  /** Rango de las gráficas en días (0 = toda la partida). */
+  private rangeDays = 0;
+  private rangeBtns = new Map<number, HTMLButtonElement>();
   private attackLog: HTMLElement;
 
   constructor() {
@@ -43,6 +60,18 @@ export class StatsPanel {
     const conflictCanvas = h('canvas', { class: 'chart' });
     this.conflictChart = new LineChart(conflictCanvas);
     this.attackLog = h('ul', { class: 'attack-log' });
+    const casteCanvas = h('canvas', { class: 'chart' });
+    this.casteChart = new LineChart(casteCanvas);
+    const range = h(
+      'div',
+      { class: 'segmented', role: 'group', 'aria-label': 'Rango de las gráficas' },
+      RANGES.map(([days, label]) => {
+        const b = h('button', { class: 'seg', text: label, title: days ? `Últimos ${days} días` : 'Toda la partida' });
+        b.addEventListener('click', () => this.setRange(days));
+        this.rangeBtns.set(days, b);
+        return b;
+      }),
+    );
 
     this.root = h('aside', { class: 'sidebar' }, [
       card('Colonia', [
@@ -62,11 +91,13 @@ export class StatsPanel {
         ]),
         this.attackLog,
       ]),
+      this.events.root,
       this.queen.root,
       this.nest.root,
       card('Cría', [this.broodBox, (this.els.broodSub = h('div', { class: 'metric-sub card-foot', text: ' ' }))]),
       card('Distribución por castas', [this.castesBox]),
       card('Actividad', [this.activityBox]),
+      h('section', { class: 'card range-select' }, [h('h3', { class: 'card-title', text: 'Rango', style: 'margin:0' }), range]),
       card('Historia · población', [
         popCanvas,
         legend([
@@ -74,6 +105,10 @@ export class StatsPanel {
           ['Cría', BROOD_COLORS.larva!],
           ['Fuera del nido', '#5aa9e6'],
         ]),
+      ]),
+      card('Historia · castas', [
+        casteCanvas,
+        legend(CHART_CASTES.map((c) => [CASTE_LABELS[c], CASTE_COLORS[c]!] as [string, string])),
       ]),
       card('Historia · alimento', [
         foodCanvas,
@@ -102,7 +137,17 @@ export class StatsPanel {
     ]);
   }
 
+  private setRange(days: number): void {
+    this.rangeDays = days;
+    for (const [d, b] of this.rangeBtns) b.classList.toggle('active', d === days);
+  }
+
   update(sim: Simulation): void {
+    if (![...this.rangeBtns.values()].some((b) => b.classList.contains('active'))) this.setRange(this.rangeDays);
+    const from = this.rangeDays > 0 ? sim.tick - this.rangeDays * sim.config.ticksPerDay : -Infinity;
+    const samples = sim.stats.all().filter((x) => x.tick >= from);
+    const ser = (k: NumericStatKey) => samples.map((x) => x[k]);
+    this.events.update(sim);
     const c = sim.colony;
     const carrying = sim.ants.reduce((s, a) => s + a.carrying, 0);
     this.els.population!.textContent = fmt(sim.ants.length);
@@ -136,10 +181,9 @@ export class StatsPanel {
       this.els.rivalsSub!.textContent = 'sin rivales';
     }
     this.attackLog.replaceChildren(
-      ...sim.threatLog
-        .slice(-5)
-        .reverse()
-        .map((e) => h('li', {}, [h('span', { class: 'muted', text: `d${fmt(e.tick / sim.config.ticksPerDay, 1)} ` }), e.text])),
+      ...sim.eventLog
+        .recent(5, THREAT_ONLY)
+        .map((e) => h('li', {}, [h('span', { class: 'muted', text: `d${fmt(e.tick / sim.config.ticksPerDay + 1, 1)} ` }), e.text])),
     );
 
     this.queen.update(sim);
@@ -179,28 +223,31 @@ export class StatsPanel {
     );
 
     this.popChart.draw([
-      { label: 'Adultas', color: '#d8cfbf', values: sim.stats.series('population') },
-      { label: 'Cría', color: BROOD_COLORS.larva!, values: sim.stats.series('brood') },
+      { label: 'Adultas', color: '#d8cfbf', values: ser('population') },
+      { label: 'Cría', color: BROOD_COLORS.larva!, values: ser('brood') },
       {
         label: 'Fuera del nido',
         color: '#5aa9e6',
-        values: sim.stats.all().map((x) => x.population - x.underground),
+        values: samples.map((x) => x.population - x.underground),
       },
     ]);
     this.foodChart.draw([
-      { label: 'Reservas', color: '#e0a84a', values: sim.stats.series('foodStored') },
-      { label: 'Mundo', color: '#7ccf8a', values: sim.stats.series('worldFood') },
+      { label: 'Reservas', color: '#e0a84a', values: ser('foodStored') },
+      { label: 'Mundo', color: '#7ccf8a', values: ser('worldFood') },
     ]);
+    this.casteChart.draw(
+      CHART_CASTES.map((c) => ({ label: CASTE_LABELS[c], color: CASTE_COLORS[c]!, values: samples.map((x) => x.castes[c] ?? 0) })),
+    );
     this.conflictChart.draw([
-      { label: 'Propias', color: '#d8cfbf', values: sim.stats.series('population') },
-      { label: 'Rivales', color: '#e06c75', values: sim.stats.series('rivalPopulation') },
-      { label: 'Soldados', color: '#e5c07b', values: sim.stats.series('soldiers') },
-      { label: 'Muertes violentas', color: '#ff5555', values: sim.stats.series('violentDeaths') },
+      { label: 'Propias', color: '#d8cfbf', values: ser('population') },
+      { label: 'Rivales', color: '#e06c75', values: ser('rivalPopulation') },
+      { label: 'Soldados', color: '#e5c07b', values: ser('soldiers') },
+      { label: 'Muertes violentas', color: '#ff5555', values: ser('violentDeaths') },
     ]);
     this.climateChart.draw([
-      { label: 'Aire', color: '#e07a5f', values: sim.stats.series('airTemp') },
-      { label: 'Nido', color: '#c9a46b', values: sim.stats.series('soilTemp') },
-      { label: 'Lluvia', color: '#5aa9e6', values: sim.stats.series('rain').map((r) => r * 10) },
+      { label: 'Aire', color: '#e07a5f', values: ser('airTemp') },
+      { label: 'Nido', color: '#c9a46b', values: ser('soilTemp') },
+      { label: 'Lluvia', color: '#5aa9e6', values: ser('rain').map((r) => r * 10) },
     ]);
   }
 }

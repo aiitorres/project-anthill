@@ -75,6 +75,17 @@ export class StatsRecorder {
     }
   }
 
+  /** Para guardar la partida. */
+  exportState(): { samples: StatSample[]; interval: number } {
+    return { samples: this.samples.map((s) => ({ ...s, castes: { ...s.castes }, activity: { ...s.activity } })), interval: this.interval };
+  }
+
+  /** Al cargar una partida. */
+  importState(state: { samples: readonly StatSample[]; interval: number }): void {
+    this.samples = state.samples.slice(-this.maxSamples);
+    this.interval = Math.max(1, state.interval);
+  }
+
   all(): readonly StatSample[] {
     return this.samples;
   }

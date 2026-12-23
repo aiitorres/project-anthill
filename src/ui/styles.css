@@ -131,3 +131,51 @@ button.tab:hover { color: var(--text); }
 
 .attack-log { list-style: none; margin: 8px 0 0; padding: 0; font-size: 11px; line-height: 1.5; }
 .attack-log li { border-top: 1px solid rgba(255,255,255,0.05); padding: 2px 0; }
+
+/* ── Fase 6: menú de partida, cámara, avisos, registro ──────── */
+.menu { position: relative; }
+.menu > summary { list-style: none; display: inline-flex; align-items: center; cursor: pointer; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu-list {
+  position: absolute; right: 0; top: 36px; z-index: 20; min-width: 230px; padding: 6px;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.45); display: flex; flex-direction: column;
+}
+.menu-list hr { border: none; border-top: 1px solid var(--border); margin: 4px 0; width: 100%; }
+.menu-item {
+  text-align: left; padding: 7px 10px; border: none; border-radius: 6px; background: transparent;
+  color: var(--text); font: inherit; cursor: pointer;
+}
+.menu-item:hover { background: #1c222b; }
+.hidden-file { display: none; }
+
+.camera-controls {
+  position: absolute; right: 16px; bottom: 14px; display: flex; gap: 6px; align-items: center;
+}
+.camera-controls .btn { height: 28px; background: rgba(18, 22, 28, 0.85); backdrop-filter: blur(6px); }
+.camera-controls .zoom { font: 11px var(--mono); color: var(--muted); min-width: 42px; text-align: center; }
+.surface.panning { cursor: grabbing; }
+
+.toast {
+  position: fixed; left: 50%; top: 60px; transform: translateX(-50%); z-index: 30;
+  padding: 8px 14px; border-radius: 8px; font-size: 12px;
+  background: var(--panel-2); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  opacity: 0; transition: opacity 0.25s; pointer-events: none;
+}
+.toast.show { opacity: 1; }
+.toast.error { border-color: #e06c75; color: #ffb4b9; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.chip {
+  padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: transparent;
+  color: var(--muted); font: 11px var(--font); cursor: pointer;
+}
+.chip.active { color: var(--text); border-color: #3a4656; background: #1c222b; }
+.chip i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
+.event-log { list-style: none; margin: 0; padding: 0; font-size: 11px; line-height: 1.5; max-height: 220px; overflow-y: auto; }
+.event-log li { display: flex; gap: 6px; border-top: 1px solid rgba(255,255,255,0.05); padding: 2px 0; }
+.event-log li i { flex: none; width: 6px; height: 6px; border-radius: 50%; margin-top: 6px; }
+.event-log .when { flex: none; font-family: var(--mono); color: var(--muted); min-width: 46px; }
+.range-select { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.range-select .segmented .seg { height: 24px; font-size: 11px; white-space: nowrap; padding: 0 8px; }
+.range-select .card-title { white-space: nowrap; }

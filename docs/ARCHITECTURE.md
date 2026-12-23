@@ -12,6 +12,7 @@
 | Ciclo de vida real | La población solo crece por reproducción: la reina pone huevos con las reservas, las nodrizas crían a las larvas y la casta se decide al eclosionar según lo que necesite la colonia. Sin reina, la colonia se extingue. |
 | Hormiguero subterráneo funcional | El espacio del nido es un recurso: los almacenes limitan las reservas, las cámaras de cría limitan la puesta y la colonia excava cámaras nuevas cuando se llenan. Las hormigas se desplazan de verdad por los túneles. |
 | Amenazas que regulan a la colonia | Depredadores, colonias rivales y combate con reglas locales: la alarma recluta soldados, la amenaza percibida cambia la casta de las que nacen y las obreras huyen. Mismas reglas para todas las colonias. |
+| Partidas largas que se guardan | El estado es serializable por diseño (entidades planas, FSM sin estado, un único RNG): guardar es copiar datos y cargar y seguir da exactamente la misma partida. |
 | Crecimiento durante meses | Capas con dependencias en una sola dirección, sistemas enchufables, determinismo para depurar, pruebas por módulo. |
 
 ## 2. Capas y dependencias
@@ -135,6 +136,14 @@ Reglas:
 - **Rivales** (`behavior/castes/rival.ts`, `RivalSystem`): forrajeo con sus feromonas, nacimientos pagados con sus reservas, extinción.
 - **Conservación**: `sim.foodLedger()` suma mundo, reservas, carga y consumo de todas las colonias.
 
+### Guardar, cámara y registro (Fase 6)
+- **Partida guardada** (`sim/snapshot.ts`): `Simulation.toSnapshot()` produce un objeto JSON con todo el estado; `Simulation.fromSnapshot(data)` crea una simulación vacía (`restoring: true`: sin colonias ni pasos iniciales) y la rellena. Las rejillas tipadas van como bytes en base64 (`encodeArray` / `decodeInto`). Lo que se reconstruye solo no se guarda: el índice espacial, las cachés de navegación (por versión del hormiguero) y los oyentes de la UI.
+- **Estado interno de sistemas y clases**: un sistema con estado propio implementa `onRestore(s)` para reconstruirlo; `World.recount(foodTotal)`, `Underground.restoreMeta`, `PheromoneField.refreshActive` y `StatsRecorder.importState` restauran los campos privados.
+- **Regla para el futuro**: todo estado nuevo debe vivir en datos planos de `SimState` o restaurarse en `fromSnapshot`/`onRestore`. La prueba de ida y vuelta (estado completo tras seguir simulando) detecta lo que se olvide.
+- **Formato**: `format: 'anthill-save'`, `version` (sube si cambia la estructura) y `validateSnapshot`. Comprimido con gzip (`gzipText` / `gunzipText`, que también acepta JSON plano).
+- **Cámara** (`ui/render/Camera.ts`): zoom, centro y escala de ajuste; `screenToWorld` / `worldToScreen`, `zoomAt` (punto fijo), `panBy`, `centerOn`, con límites. Cada renderizador tiene su cámara y aplica `setTransform(scale, …, offsetX, offsetY)`.
+- **Registro de eventos** (`stats/EventLog.ts`): se suscribe al `EventBus` y guarda entradas `{tick, category, text}`; la UI filtra por categoría.
+
 ### Comportamiento (IA)
 - `StateMachine` genérica **sin estado propio**: el estado vive en la entidad (`ant.state`, `ant.stateTicks`), así que una sola instancia sirve a toda una casta y el estado se puede serializar.
 - Cada casta tiene su archivo en `behavior/castes/` (`queen`, `worker`, `nurse`, `scout` y `soldier`; `rival` para las colonias rivales) y se registra en `behavior/registry.ts`.
@@ -168,13 +177,13 @@ Restricción de sintaxis (por el type stripping): nada de `enum`, `namespace` ni
 index.html
 src/
   core/        rng, math, events                 (base, sin dependencias)
-  sim/         config, SimState (contratos), Simulation (composición), colonies (ayudas por colonia)
+  sim/         config, SimState (contratos), Simulation (composición), colonies (ayudas por colonia), snapshot (partida guardada)
   entities/    Ant, Brood, Corpse, Colony, RivalColony, Predator, castes, metabolism, reproduction
   behavior/    StateMachine, steering, nestNav, common, threat, registry, castes/<casta>.ts
   ecosystem/   World, PheromoneField, SpatialIndex, worldgen, Underground, nestPlanner, climate
   systems/     un archivo por sistema del pipeline
-  stats/       StatsRecorder
-  ui/          App, SimRunner, theme, dom, render/ (Surface, Underground), panels/ (Stats, Queen, Nest, Inspector, Controls), charts/, styles.css
+  stats/       StatsRecorder, EventLog, export (CSV)
+  ui/          App, SimRunner, theme, dom, render/ (Camera, Surface, Underground), panels/ (Stats, Queen, Nest, Inspector, Controls, EventLog), charts/, styles.css
 tests/         *.test.ts (node:test)
 scripts/       dev-server, build, headless-run, ui-smoke
 docs/          documentación técnica
@@ -189,3 +198,5 @@ docs/          documentación técnica
 - **Nuevo efecto del clima**: una función pura en `climate.ts` (probada en `tests/climate.test.ts`), aplicada en el sistema que corresponda y leyendo `s.environment`. Si depende de un dato nuevo del entorno, ese dato se añade a `Environment` y lo actualiza `EnvironmentSystem`.
 - **Nuevo campo de feromona**: añadir el tipo a `PheromoneKind`, sus parámetros en `config.pheromones` y su creación en `Simulation`. `PheromoneSystem` lo procesa automáticamente.
 - **Nueva amenaza**: una entidad plana en `entities/`, su IA en `ThreatSystem` (o un sistema propio antes de `behavior`), que las hormigas la perciban en `nearestThreat`/`locate` (`behavior/threat.ts`) y, si combate, un `Foe.kind` nuevo resuelto en `CombatSystem`.
+- **Nuevo estado de simulación**: en datos planos de una entidad o de `SimState`. Si vive en una clase o en un sistema (cachés, contadores privados), hay que guardarlo en `toSnapshot` y restaurarlo en `fromSnapshot` u `onRestore`; si cambia la estructura del archivo, se sube `SAVE_VERSION`. La prueba de `tests/persistence.test.ts` debe seguir pasando.
+- **Nuevo evento en el registro**: una línea en `EventLog.attach` con su categoría.
