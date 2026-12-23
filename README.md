@@ -1,64 +1,97 @@
+<div align="center">
+
 # Project Anthill
+
+**Simulación autónoma y emergente de una colonia de hormigas en TypeScript puro.**
 
 [![CI](https://github.com/aiitorres/project-anthill/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aiitorres/project-anthill/actions/workflows/ci.yml)
 ![Node](https://img.shields.io/badge/node-%E2%89%A5%2023.6-5fa04e?logo=nodedotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
 ![Web Worker](https://img.shields.io/badge/simulaci%C3%B3n-Web%20Worker-6b4a2b)
+![Dependencies](https://img.shields.io/badge/dependencias-0-brightgreen)
 
-Simulación autónoma de una colonia de hormigas. Cada hormiga decide por sí misma
-con una máquina de estados, sus necesidades y lo que percibe a su alrededor; los
-rastros de forrajeo de la colonia **emergen** de esas reglas locales, sin estar
-programados.
+<br>
 
-<img width="1852" height="956" alt="image" src="https://github.com/user-attachments/assets/77a4e0ef-87c4-4c93-8367-5d01ef3692ec" />
+<img width="1852" height="956" alt="Vista general de la superficie" src="https://github.com/user-attachments/assets/77a4e0ef-87c4-4c93-8367-5d01ef3692ec" />
+
+</div>
+
 ---
-La colonia tiene una reina que pone huevos según las reservas. Las nodrizas crían
-a las larvas, las exploradoras descubren y marcan comida nueva y las obreras la
-recolectan. Cada adulta recibe su casta al eclosionar, según lo que necesite la
-colonia en ese momento.
 
-Bajo tierra, la colonia excava su hormiguero según lo que necesite: cámara real,
-cámaras de cría, almacenes de capacidad limitada, cámaras de descanso y una zona
-de residuos adonde se llevan los cadáveres. La pestaña "Subterráneo" lo muestra
-en corte vertical.
+Cada hormiga decide por sí misma mediante una máquina de estados, sus necesidades y lo que percibe a su alrededor. Los rastros de forrajeo y el comportamiento de la colonia **emergen** de esas reglas locales, sin estar programados.
 
-<img width="1845" height="949" alt="image" src="https://github.com/user-attachments/assets/63dcca40-4f7a-4226-99d3-7eda3a6d246b" />
+> [!NOTE]
+> La simulación corre en un **Web Worker** (hilo aparte), manteniendo la interfaz fluida incluso a **100×**. Puedes añadir `?worker=0` a la URL para ejecutarla en el hilo principal.
+
+## Características principales
+
+### Castas y organización social
+La colonia tiene una **reina** que pone huevos según las reservas disponibles. Cada adulta recibe su casta al eclosionar, adaptándose dinámicamente a lo que necesite la colonia en ese momento:
+- **Nodrizas:** cuidan y crían a las larvas.
+- **Exploradoras:** descubren y marcan nuevas fuentes de comida.
+- **Obreras:** recolectan recursos y mantienen la colonia.
+- **Soldados:** acuden a la señal de alarma para defender el territorio.
+
+### Hormiguero subterráneo dinámico
+Bajo tierra, la colonia excava su propio hormiguero según sus necesidades: cámara real, cámaras de cría, almacenes de capacidad limitada, cámaras de descanso y una zona de residuos adonde llevan los cadáveres. La pestaña **Subterráneo** permite inspeccionarlo en corte vertical.
+
+<p align="center">
+  <img width="1845" height="949" alt="Vista subterránea en corte vertical" src="https://github.com/user-attachments/assets/63dcca40-4f7a-4226-99d3-7eda3a6d246b" />
+</p>
+
+### Mundo vivo y estaciones
+El entorno cambia constantemente con ciclos de día y noche, estaciones del año, lluvias que borran rastros y encharcan las zonas bajas, y temperaturas que aceleran o aletargan a las hormigas.
+- La comida es producida por las plantas según la estación, la luz y el agua.
+- En **invierno**, la colonia detiene el forrajeo y la cría para sobrevivir de sus reservas almacenadas.
+
+### Peligros, alarma y combate
+La superficie está habitada por **arañas** cazadoras y una **colonia rival** que compite por los recursos y defiende su territorio. Cuando una hormiga es atacada, libera feromona de alarma: las obreras huyen y las soldados acuden a combatir. Cuanto más amenazada se siente la colonia, mayor proporción de soldados cría.
+
+<p align="center">
+  <img width="1452" height="828" alt="Combate y peligros en superficie" src="https://github.com/user-attachments/assets/5fe9e49d-0dd0-4558-97e2-57ae90b5a72e" />
+</p>
+
 ---
-El mundo cambia con el tiempo: hay día y noche, estaciones, lluvia que borra los
-rastros y encharca las zonas bajas, y temperaturas que aceleran o aletargan a las
-hormigas. La comida la producen las plantas según la estación, la luz y el agua.
-En invierno la colonia deja de forrajear y de criar, y vive de lo que almacenó.
 
-Hay peligros: arañas que cazan en superficie y una colonia rival que compite por
-la comida y defiende su territorio. Quien es atacada deja feromona de alarma; las
-obreras huyen y las soldados acuden y combaten. Cuanto más amenazada se siente la
-colonia, más soldados cría.
+## Requisitos y uso
 
-<img width="1452" height="828" alt="image" src="https://github.com/user-attachments/assets/5fe9e49d-0dd0-4558-97e2-57ae90b5a72e" />
+- **Node.js ≥ 23.6** *(desarrollado con Node 26)*
+- **Cero dependencias:** no hace falta ejecutar `npm install`.
+
+| Comando | Descripción |
+| :--- | :--- |
+| `node --run dev` | Inicia el servidor de desarrollo en `http://localhost:5173` (`?seed=N` para fijar el mundo) |
+| `node --run test` | Ejecuta las pruebas automatizadas |
+| `node --run sim -- --ticks 72000 --seed 7` | Simulación sin interfaz con tabla de evolución (`72 000 ticks` = 1 año) |
+| `node --run sim -- --ticks 18000 --profile` | Igual que el anterior, mostrando el tiempo de cada sistema del pipeline |
+| `node --run sim -- --ticks 72000 --save p.anthill.gz` | Simula y guarda la partida al terminar (`--load` la continúa; se abre en la UI) |
+| `node --run build` | Genera el build estático en `dist/` |
+| `node --run check:ui -- captura.png` | Prueba de humo en Chrome real *(requiere `playwright-core`; ver el script)* |
+
 ---
-La simulación corre en un Web Worker (hilo aparte), así que la interfaz sigue fluida incluso a 100×; con `?worker=0` corre en el hilo principal.
-
-## Requisitos
-- Node.js ≥ 23.6 (desarrollado con Node 26). **Sin dependencias**: no hace falta `npm install`.
-
-## Comandos
-| Comando | Qué hace |
-|---|---|
-| `node --run dev` | Servidor de desarrollo → http://localhost:5173 (`?seed=N` para fijar el mundo) |
-| `node --run test` | Pruebas automatizadas |
-| `node --run sim -- --ticks 72000 --seed 7` | Simulación sin interfaz con tabla de evolución (72 000 ticks = 1 año) |
-| `node --run sim -- --ticks 18000 --profile` | Igual, con el tiempo de cada sistema del pipeline |
-| `node --run sim -- --ticks 72000 --save p.anthill.gz` | Igual, y guarda la partida al terminar (`--load` la continúa; se abre en la interfaz) |
-| `node --run build` | Build estático en `dist/` |
-| `node --run check:ui -- captura.png` | Prueba de humo en Chrome real (requiere playwright-core; ver el script) |
 
 ## Controles
-`Espacio` pausa · `1`–`7` velocidad (1×–100×) · `V` alterna superficie / subterráneo · `R` reiniciar · clic en una hormiga para inspeccionarla · `Esc` deseleccionar.
 
-Cámara: rueda o `+`/`-` para el zoom · arrastrar para desplazar · `0` mapa completo · `F` seguir a la hormiga seleccionada.
+| Acción | Tecla / Control |
+| :--- | :--- |
+| **Pausar / Reanudar** | <kbd>Espacio</kbd> |
+| **Velocidad (1× – 100×)** | <kbd>1</kbd> – <kbd>7</kbd> |
+| **Alternar Superficie / Subterráneo** | <kbd>V</kbd> |
+| **Reiniciar simulación** | <kbd>R</kbd> |
+| **Inspeccionar hormiga** | `Clic` sobre ella |
+| **Deseleccionar** | <kbd>Esc</kbd> |
+| **Zoom** | `Rueda del ratón` o <kbd>+</kbd> / <kbd>-</kbd> |
+| **Mover cámara** | `Arrastrar` |
+| **Ver mapa completo** | <kbd>0</kbd> |
+| **Seguir hormiga seleccionada** | <kbd>F</kbd> |
+| **Guardar / Cargar (navegador)** | <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>O</kbd> |
 
-Partida (menú **Partida**): `Ctrl+S` guardar en el navegador · `Ctrl+O` cargar · descargar y abrir archivos `.anthill.gz` · exportar las estadísticas a CSV.
+> [!TIP]
+> Desde el menú **Partida** también puedes descargar y abrir archivos `.anthill.gz`, además de exportar las estadísticas a **CSV**.
+
+---
 
 ## Documentación
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): arquitectura, capas y cómo extender.
-- [PROJECT_STATUS.md](PROJECT_STATUS.md): estado, pendientes, errores conocidos y roadmap.
+
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Arquitectura, capas y cómo extender el proyecto.
+- **[PROJECT_STATUS.md](PROJECT_STATUS.md)** — Estado actual, tareas pendientes, errores conocidos y roadmap.
