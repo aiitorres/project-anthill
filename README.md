@@ -20,7 +20,7 @@ Bajo tierra, la colonia excava su hormiguero según lo que necesite: cámara rea
 cámaras de cría, almacenes de capacidad limitada, cámaras de descanso y una zona
 de residuos adonde se llevan los cadáveres. La pestaña "Subterráneo" lo muestra
 en corte vertical.
-<img width="1848" height="956" alt="image" src="https://github.com/user-attachments/assets/d1aebd86-c15c-458a-af02-443e0dbf2110" />
+<img width="1845" height="949" alt="image" src="https://github.com/user-attachments/assets/63dcca40-4f7a-4226-99d3-7eda3a6d246b" />
 
 El mundo cambia con el tiempo: hay día y noche, estaciones, lluvia que borra los
 rastros y encharca las zonas bajas, y temperaturas que aceleran o aletargan a las
