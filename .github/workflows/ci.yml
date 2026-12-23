@@ -23,18 +23,16 @@ jobs:
         run: node scripts/headless-run.ts --ticks 18000 --every 6000 --profile
 
   typecheck:
-    # TypeScript se instala solo aquí, de forma temporal (--no-save): no es una
-    # dependencia del proyecto. El código nunca se ha comprobado con tsc (el
-    # entorno de desarrollo no tiene npm), así que de momento es informativo:
-    # quitar `continue-on-error` cuando pase limpio.
+    # TypeScript (y los tipos de playwright-core, que usa la prueba de humo) se
+    # instalan solo aquí, de forma temporal (--no-save): no son dependencias del
+    # proyecto. playwright-core no descarga navegadores al instalarse.
     name: Comprobación de tipos (tsc --noEmit)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 26
-      - run: npm install --no-save --no-package-lock typescript@5 @types/node@24
+      - run: npm install --no-save --no-package-lock typescript@5 @types/node@24 playwright-core
       - run: npx tsc --noEmit -p tsconfig.json

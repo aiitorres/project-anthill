@@ -40,7 +40,7 @@ _Última actualización: 2026-12-23 · Fase actual: **7 completada** — roadmap
 
 **Dibujo con zoom**: los renderizadores solo dibujan las hormigas (y su carga) dentro del rectángulo visible de su cámara.
 
-**Integración continua** (`.github/workflows/ci.yml`): pruebas, build y una partida de 10 días con perfil en cada push y pull request. La comprobación de tipos (`tsc --noEmit`) instala TypeScript solo en el runner (`--no-save`: no es una dependencia del proyecto) y es **informativa** hasta su primer resultado limpio: el código nunca se ha comprobado con `tsc` porque el entorno de desarrollo no tiene npm.
+**Integración continua** (`.github/workflows/ci.yml`): pruebas, build y una partida de 10 días con perfil en cada push y pull request. La comprobación de tipos (`tsc --noEmit`, estricta) instala TypeScript y los tipos de playwright-core solo en el runner (`--no-save`: no son dependencias del proyecto). En su primera ejecución todo `src/` y `tests/` pasó limpio; los únicos 8 errores estaban en la prueba de humo, por faltar los tipos de playwright-core, y ya es **obligatoria**.
 
 **Pruebas** (11 nuevas; 141 en total)
 - `tests/performance.test.ts`: difusión optimizada idéntica a la referencia, caja envolvente, índice espacial, índice por id que se autocorrige y **presupuestos de rendimiento** (partida por defecto > 800 ticks/s; 2000 hormigas > 120 ticks/s, umbrales holgados para máquinas lentas).
@@ -379,7 +379,7 @@ _Última actualización: 2026-12-23 · Fase actual: **7 completada** — roadmap
 ## 🐞 Errores conocidos y limitaciones
 | # | Descripción | Gravedad |
 |---|---|---|
-| 1 | **La comprobación de tipos aún no se ha ejecutado**: el entorno de desarrollo no tiene npm/tsc. La CI la ejecuta en GitHub (informativa) en cuanto se haga push; es probable que señale errores de tipos acumulados, que no afectan a la ejecución (Node elimina los tipos sin verificarlos). | Media |
+| 1 | La comprobación de tipos solo corre en la CI de GitHub (el entorno de desarrollo no tiene npm/tsc): un error de tipos se detecta al hacer push, no antes. | Baja |
 | 2 | **Navegación subterránea omnisciente**: bajo tierra las hormigas siguen campos BFS, como si conocieran el mapa del nido. No hay feromonas subterráneas, ni congestión (los túneles tienen 1 celda de ancho y las hormigas se cruzan sin chocar), y hay una sola entrada. | Baja |
 | 3 | Las reservas pueden **superar la capacidad en unas décimas**: `putBack` (sobrantes de las nodrizas, comida de las que mueren bajo tierra) no comprueba el límite, porque esa comida ya estaba dentro. Es intencionado para conservar la masa; la UI puede mostrar, por ejemplo, 222,6/222. | Baja |
 | 4 | **La comida apenas escasea**: las plantas y los parches iniciales mantienen unas 700-1100 unidades en el mundo, y la comida del suelo no se estropea. El forrajeo lo limita sobre todo la capacidad de los almacenes y, ahora, el clima, no la escasez. La Fase 5 añade competencia (la colonia rival recolecta en el mismo mundo), pero la comida sigue sin escasear. | Informativa |
@@ -416,7 +416,6 @@ _Última actualización: 2026-12-23 · Fase actual: **7 completada** — roadmap
 No hay errores críticos abiertos.
 
 ## ➡️ Próximos pasos posibles (fuera del roadmap; ninguno se empieza sin autorización)
-- **Calidad**: corregir lo que señale la comprobación de tipos en CI y hacerla obligatoria.
 - **Biología**: vuelos nupciales y reinas nuevas (colonias hijas), polietismo por edad, varias entradas al hormiguero, remodelación o abandono de cámaras, comida que se estropea.
 - **Rivales completas**: que las colonias rivales tengan reina, cría y hormiguero propios, y guerras organizadas (asaltos, robo de reservas).
 - **Escala**: mundo más grande con varias colonias rivales y feromonas a menor resolución.

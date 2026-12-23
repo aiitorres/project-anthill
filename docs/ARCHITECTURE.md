@@ -204,7 +204,7 @@ src/
   worker/      sim.worker (Web Worker de la simulación), protocol (mensajes)
   ui/          App, theme, dom, host/ (SimHost: local o worker), render/ (Camera, Surface, Underground), panels/ (Stats, Queen, Nest, Inspector, Controls, EventLog), charts/, styles.css
 tests/         *.test.ts (node:test); support/ (adaptador del worker para Node)
-.github/       CI (pruebas, build, perfil; tsc informativo)
+.github/       CI (pruebas, build, perfil y tsc --noEmit)
 scripts/       dev-server, build, headless-run, ui-smoke
 docs/          documentación técnica
 ```
