@@ -2,7 +2,8 @@ import type { Ant } from '../../entities/Ant.ts';
 import { getCasteProfile } from '../../entities/castes.ts';
 import { eatFromWorld } from '../../entities/metabolism.ts';
 import type { SimState } from '../../sim/SimState.ts';
-import { HUNGRY, makeGoHomeToEat, makeRestState, navigateHome, needsInterrupt, TIRED } from '../common.ts';
+import { canScout } from '../../ecosystem/climate.ts';
+import { HUNGRY, makeGoHomeToEat, makeRestState, makeShelterState, navigateHome, needsInterrupt, TIRED } from '../common.ts';
 import { travel } from '../nestNav.ts';
 import { StateMachine, type StateDef } from '../StateMachine.ts';
 import { layTrail, moveForward, steerByField, turnAround, wander } from '../steering.ts';
@@ -13,7 +14,8 @@ import { layTrail, moveForward, steerByField, turnAround, wander } from '../stee
  *
  *  scout ── fuente SIN rastro de comida ──► report ── llega al nido ──► scout (o a comer)
  *    │  (marca la fuente con feromona)        (deja rastro de comida reforzado)
- *    └── necesidades ──► rest / goHomeToEat
+ *    ├── necesidades ──► rest / goHomeToEat
+ *    └── noche, lluvia o frío (`canScout`) ──► shelter (en el nido) ──► scout
  *
  * - scout:  deambula casi sin seguir rastros (alta `explorationBias`) y con
  *           un radio de detección mayor que el de las obreras. Las fuentes
@@ -27,6 +29,7 @@ export const SCOUT_STATES = {
   report: 'report',
   goHomeToEat: 'goHomeToEat',
   rest: 'rest',
+  shelter: 'shelter',
 } as const;
 
 export const STATE_LABELS: Record<string, string> = {
@@ -54,6 +57,8 @@ const scout: StateDef<Ant, SimState> = {
   update(ant, s) {
     const interrupt = needsInterrupt(ant, s);
     if (interrupt) return interrupt;
+    // Se orienta por la vista: solo sale con luz y buen tiempo.
+    if (!canScout(s.environment, s.config)) return SCOUT_STATES.shelter;
     if (ant.layer === 'underground') {
       // Recién eclosionada o tras comer: sale a la superficie.
       travel(ant, s, { to: 'surface' }, profile.speed);
@@ -87,7 +92,9 @@ const report: StateDef<Ant, SimState> = {
   id: SCOUT_STATES.report,
   update(ant, s) {
     if (ant.energy < TIRED) return SCOUT_STATES.rest;
-    if (s.world.isInNest(ant.x, ant.y)) {
+    // Bajo tierra (p. ej. tras descansar en una cámara) ya está en el nido:
+    // el aviso se da por entregado. `navigateHome` solo vale en superficie.
+    if (ant.layer === 'underground' || s.world.isInNest(ant.x, ant.y)) {
       // Aviso entregado: el rastro reforzado ya llega hasta el nido.
       ant.target = null;
       ant.trailBudget = 1;
@@ -113,4 +120,10 @@ const goHomeToEat = makeGoHomeToEat(
 /** Si descansó a mitad de un aviso, lo retoma (conserva el objetivo 'food'). */
 const rest = makeRestState(profile, (ant) => (ant.target?.kind === 'food' ? SCOUT_STATES.report : SCOUT_STATES.scout));
 
-export const scoutBehavior = new StateMachine<Ant, SimState>([scout, report, goHomeToEat, rest]);
+const shelter = makeShelterState(
+  profile,
+  (_ant, s) => canScout(s.environment, s.config),
+  () => SCOUT_STATES.scout,
+);
+
+export const scoutBehavior = new StateMachine<Ant, SimState>([scout, report, goHomeToEat, rest, shelter]);

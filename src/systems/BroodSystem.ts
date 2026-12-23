@@ -1,5 +1,6 @@
 import { nextStage, stageDuration, type Brood, type BroodDeathCause } from '../entities/Brood.ts';
 import { allocateCaste, type Census } from '../entities/reproduction.ts';
+import { metabolicFactor } from '../ecosystem/climate.ts';
 import type { SimState, System } from '../sim/SimState.ts';
 
 /** Recuento de la colonia para asignar castas (se actualiza al eclosionar). */
@@ -30,6 +31,8 @@ export function takeCensus(s: SimState): Census {
  *   pierden salud y NO crecen; si la salud llega a 0, mueren.
  * - Al completar la etapa de pupa, eclosiona una adulta cuya casta se decide
  *   según las necesidades de la colonia (umbrales de respuesta).
+ * - Temperatura: el desarrollo y el hambre de las larvas escalan con la
+ *   temperatura del suelo (con frío, la cría casi se detiene).
  * - Higiene: cada cadáver sin retirar en la misma cámara daña a la cría
  *   (`corpseContaminationDamage` por tick). Por eso se retiran los cadáveres.
  */
@@ -42,6 +45,8 @@ export class BroodSystem implements System {
     let census: Census | null = null;
     let removed = false;
     const contamination = this.corpsesPerChamber(s);
+    // La cría se desarrolla al ritmo de la temperatura del hormiguero.
+    const warmth = metabolicFactor(s.environment.soilTemp);
 
     for (const b of s.brood) {
       if (!b.alive) continue;
@@ -61,7 +66,7 @@ export class BroodSystem implements System {
       }
 
       if (b.stage === 'larva') {
-        b.hunger = Math.min(1, b.hunger + cfg.larvaHungerRate);
+        b.hunger = Math.min(1, b.hunger + cfg.larvaHungerRate * warmth);
         if (b.hunger >= 1) b.health -= cfg.larvaStarvationDamage;
         else if (b.hunger < 0.5 && b.health > 0) b.health = Math.min(1, b.health + cfg.healthRegen);
         if (b.health <= 0) {
@@ -72,7 +77,7 @@ export class BroodSystem implements System {
         if (b.hunger >= 1) continue; // sin alimento no hay crecimiento
       }
 
-      b.stageTicks++;
+      b.stageTicks += warmth;
       if (b.stageTicks < stageDuration(b.stage, cfg)) continue;
 
       const next = nextStage(b.stage);

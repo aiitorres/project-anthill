@@ -114,6 +114,7 @@ export class App {
       tick: this.sim.tick,
       ticksPerDay: this.sim.config.ticksPerDay,
       tps: this.runner.measuredTps(),
+      env: this.sim.environment,
     });
     this.stats.update(this.sim);
     this.inspector.update(this.sim, this.selectedId);

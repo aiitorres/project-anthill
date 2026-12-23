@@ -1,4 +1,5 @@
 import type { Ant } from '../../entities/Ant.ts';
+import { POND_CELL } from '../../ecosystem/World.ts';
 import type { Simulation } from '../../sim/Simulation.ts';
 import { CASTE_COLORS, COLORS, stateColor, UNDERGROUND_COLORS } from '../theme.ts';
 
@@ -9,8 +10,9 @@ export interface OverlayOptions {
 
 /**
  * Dibuja la vista de superficie en un canvas.
- * Capas: terreno (cacheado) → alimento + feromonas (ImageData por frame) →
- * montículo y nido → cadáveres → hormigas en superficie → selección.
+ * Capas: terreno con estanques (cacheado) → charcos + alimento + feromonas
+ * (ImageData por frame) → plantas → noche (tinte según la luz) → montículo y
+ * nido → cadáveres → hormigas en superficie → lluvia → selección.
  * Lo que está bajo tierra se ve en UndergroundRenderer. Solo LEE el estado de la simulación.
  */
 export class SurfaceRenderer {
@@ -74,12 +76,15 @@ export class SurfaceRenderer {
     this.paintDynamic();
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.dynamic, 0, 0, width, height);
+    this.drawPlants();
+    this.drawNight();
 
     this.drawMound();
     this.drawNest();
     this.drawCorpses();
     this.drawAnts();
     this.drawQueen();
+    this.drawRain();
     if (selectedId !== null) {
       const ant = sim.findAnt(selectedId);
       if (ant && ant.layer === 'surface') this.drawSelection(ant);
@@ -95,7 +100,14 @@ export class SurfaceRenderer {
       for (let x = 0; x < world.width; x++) {
         const i = y * world.width + x;
         const o = i * 4;
-        if (world.obstacles[i]) {
+        if (world.obstacles[i] === POND_CELL) {
+          const edge = isEdge(world.obstacles, world.width, world.height, x, y);
+          const c = edge ? COLORS.pondEdge : COLORS.pond;
+          const n = (hash2(x, y) - 0.5) * 4;
+          img.data[o] = c[0] + n;
+          img.data[o + 1] = c[1] + n;
+          img.data[o + 2] = c[2] + n;
+        } else if (world.obstacles[i]) {
           const edge = isEdge(world.obstacles, world.width, world.height, x, y);
           const c = edge ? COLORS.rockEdge : COLORS.rock;
           img.data[o] = c[0];
@@ -103,10 +115,12 @@ export class SurfaceRenderer {
           img.data[o + 2] = c[2];
         } else {
           // Ruido determinista por celda para dar textura al suelo.
+          // Las hondonadas, algo más oscuras y verdosas (suelo húmedo).
           const n = (hash2(x, y) - 0.5) * COLORS.groundVariance;
-          img.data[o] = gr + n;
-          img.data[o + 1] = gg + n;
-          img.data[o + 2] = gb + n;
+          const low = world.depth[i]! * 9;
+          img.data[o] = gr + n - low;
+          img.data[o + 1] = gg + n + low * 0.3;
+          img.data[o + 2] = gb + n + low * 0.2;
         }
         img.data[o + 3] = 255;
       }
@@ -126,8 +140,17 @@ export class SurfaceRenderer {
     const [hr, hg, hb] = COLORS.pheroHome;
     const [fr, fg, fb] = COLORS.pheroFood;
     const [cr, cg, cb] = COLORS.food;
+    const [wr, wg, wb] = COLORS.flood;
+    const flooded = world.floodedCells() > 0 ? world.flooded : null;
 
     for (let i = 0, o = 0; i < world.food.length; i++, o += 4) {
+      if (flooded && flooded[i]) {
+        d[o] = wr;
+        d[o + 1] = wg;
+        d[o + 2] = wb;
+        d[o + 3] = 215;
+        continue;
+      }
       const f = world.food[i]!;
       if (f > 0) {
         const a = Math.min(1, 0.45 + f / 8);
@@ -151,6 +174,55 @@ export class SurfaceRenderer {
       d[o + 3] = Math.sqrt(a) * 150;
     }
     this.dynamic.getContext('2d')!.putImageData(this.dynamicImage, 0, 0);
+  }
+
+  /** Plantas: un brote cuyo tamaño crece con lo que han producido; pardo en invierno. */
+  private drawPlants(): void {
+    const { ctx } = this;
+    const env = this.sim.environment;
+    ctx.strokeStyle = env.season === 'winter' ? COLORS.plantWinter : COLORS.plant;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 0.35;
+    ctx.beginPath();
+    for (const p of this.sim.world.plants) {
+      const r = 0.9 + Math.min(1.1, Math.sqrt(p.produced) * 0.06);
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + p.id;
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r);
+      }
+    }
+    ctx.stroke();
+  }
+
+  /** Oscurece el mapa según la luz (noche, nubes, lluvia). */
+  private drawNight(): void {
+    const dark = 1 - this.sim.environment.light;
+    if (dark < 0.02) return;
+    const { width, height } = this.sim.world;
+    const [r, g, b] = COLORS.night;
+    this.ctx.fillStyle = `rgba(${r},${g},${b},${(dark * 0.55).toFixed(3)})`;
+    this.ctx.fillRect(0, 0, width, height);
+  }
+
+  /** Trazos de lluvia, proporcionales a su intensidad (se mueven con el tick). */
+  private drawRain(): void {
+    const rain = this.sim.environment.rain;
+    if (rain <= 0) return;
+    const { ctx } = this;
+    const { width, height } = this.sim.world;
+    const n = Math.round(rain * 260);
+    const t = this.sim.tick;
+    ctx.strokeStyle = COLORS.rain;
+    ctx.lineWidth = 0.18;
+    ctx.beginPath();
+    for (let k = 0; k < n; k++) {
+      const x = (hash2(k, 7) * width + t * 0.9) % width;
+      const y = (hash2(k, 13) * height + t * 2.4) % height;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - 0.6, y + 1.8);
+    }
+    ctx.stroke();
   }
 
   private drawNest(): void {

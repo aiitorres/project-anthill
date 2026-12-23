@@ -35,6 +35,11 @@ export function takeSample(s: SimState): StatSample {
     dugCells: s.colony.soilExcavated,
     corpses: s.corpses.length,
     underground: s.ants.filter((a) => a.layer === 'underground').length,
+    airTemp: s.environment.airTemp,
+    soilTemp: s.environment.soilTemp,
+    rain: s.environment.rain,
+    light: s.environment.light,
+    flooded: s.world.floodedCells(),
   };
 }
 

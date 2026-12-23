@@ -78,17 +78,6 @@ describe('Simulación', () => {
     sim.step(5000);
     assert.ok(Math.abs(total() - start - spawned) < 1e-2, `${total()} vs ${start + spawned}`);
   });
-
-  it('el alimento se renueva pero respeta el tope del mundo', () => {
-    const sim = controlledSim({ foodSpawnInterval: 10, maxWorldFood: 100 });
-    sim.step(2000);
-    const food = sim.world.totalFood();
-    assert.ok(food >= 100, `comida ${food}`);
-    // Un solo parche puede sobrepasar el tope; nunca se acumulan más tras él.
-    assert.ok(food < 100 + 400);
-    sim.step(2000);
-    assert.equal(sim.world.totalFood(), food);
-  });
 });
 
 describe('StatsRecorder', () => {
@@ -97,6 +86,7 @@ describe('StatsRecorder', () => {
     foodDelivered: 0, births: 0, deaths: 0, carrying: 0,
     brood: 0, eggs: 0, larvae: 0, pupae: 0, eggsLaid: 0, broodDeaths: 0, queenAlive: 0,
     storageCapacity: 0, chambers: 0, dugCells: 0, corpses: 0, underground: 0,
+    airTemp: 0, soilTemp: 0, rain: 0, light: 0, flooded: 0,
   });
 
   it('compacta la historia al llenarse, conservando el principio', () => {

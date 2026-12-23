@@ -1,6 +1,6 @@
 # PROJECT_STATUS
 
-_Última actualización: 2026-12-22 · Fase actual: **3 completada** · Próxima: **Fase 4**_
+_Última actualización: 2026-12-23 · Fase actual: **4 completada** · Próxima: **Fase 5** (pendiente de autorización)_
 
 ## Roadmap por fases
 
@@ -9,12 +9,84 @@ _Última actualización: 2026-12-22 · Fase actual: **3 completada** · Próxima
 | **1. Núcleo + forrajeo** | Motor determinista, mundo, feromonas, obreras con FSM, metabolismo, mortalidad, renovación de alimento, estadísticas, UI de superficie | ✅ Completada |
 | **2. Reina y ciclo de vida** | Reina (puesta según reservas), huevo → larva → pupa → adulta, nodrizas, exploradoras, asignación de castas según las necesidades de la colonia, nacimientos y estado de la reina en la UI | ✅ Completada |
 | **3. Hormiguero subterráneo** | Rejilla subterránea, excavación por obreras, túneles, cámara real, cámaras de cría, almacenes, cámaras de descanso, zona de residuos (cadáveres), vista subterránea | ✅ Completada |
-| **4. Ecosistema dinámico** | Ciclo día/noche, estaciones, clima (la lluvia borra feromonas; la temperatura afecta a la evaporación y la actividad), vegetación que produce alimento, agua | ⏭ Siguiente |
-| **5. Amenazas** | Depredadores, soldados, feromona de alarma, evasión de amenazas, colonias rivales con territorio y combate | Pendiente |
+| **4. Ecosistema dinámico** | Ciclo día/noche, estaciones, clima (la lluvia borra feromonas; la temperatura afecta a la evaporación y la actividad), vegetación que produce alimento, agua | ✅ Completada |
+| **5. Amenazas** | Depredadores, soldados, feromona de alarma, evasión de amenazas, colonias rivales con territorio y combate | ⏭ Siguiente (no se empieza sin autorización) |
 | **6. UI y estadísticas avanzadas** | Zoom y desplazamiento, historial extendido, registro de eventos, guardar y cargar partida (serialización), exportar datos | Pendiente |
 | **7. Escala y rendimiento** | Rejilla espacial, simulación en un Web Worker, presupuestos de rendimiento, comprobación de tipos en CI | Pendiente |
 
 ## ✅ Funcionalidades terminadas
+
+### Fase 4 · Ecosistema dinámico
+
+**Reloj y clima** (`ecosystem/climate.ts`, `systems/EnvironmentSystem.ts`)
+- Nuevo sistema `environment`, el primero de cada tick: `environment → nest → behavior → metabolism → brood → mortality → corpses → pheromones → vegetation → stats`.
+- **Día y noche**: luz entre las 6:00 y las 18:00, atenuada por nubes y lluvia.
+- **Estaciones**: 10 días cada una (1 año = 40 días = 72 000 ticks). La partida empieza a mediados de primavera.
+- **Temperatura**:
+  - Aire: estacional (unos 26 °C a mitad del verano, unos 4 °C a mitad del invierno), con un ciclo diario de ±5 °C y más frío con nubes o lluvia.
+  - Suelo, que es la del hormiguero: sigue la media estacional con 3 días de inercia, sin ciclo diario, y no baja de 5 °C.
+- **Tiempo atmosférico**: episodios de despejado, nublado o lluvia (con intensidad) de 300 a 1200 ticks. La lluvia es más probable en otoño y primavera.
+- **Humedad del suelo y charcos**: la lluvia los sube; el sol, el calor y el drenaje los bajan.
+
+**Efectos reales del clima** (todos los factores valen 1 a 20 °C)
+- **Metabolismo ectotermo**: el hambre, el gasto de energía y el envejecimiento escalan con la temperatura de la capa (aire fuera, suelo dentro). A 5 °C van 4 veces más lentos: la colonia pasa el invierno con sus reservas.
+- **Velocidad**: con frío caminan más despacio (hasta el 30 %), por un multiplicador `ant.speedMul` que aplican todas las primitivas de movimiento.
+- **Cría**: el desarrollo y el hambre de las larvas escalan con la temperatura del nido; en invierno, la cría casi se detiene.
+- **Puesta**: escala con la temperatura del nido; **por debajo de 10 °C la reina no pone**. La tarjeta de la reina muestra cuánto la frena el frío.
+- **Feromonas**: el calor acelera la evaporación y la lluvia la multiplica hasta por 7 (lava los rastros). Un charco borra la feromona de sus celdas.
+- **Intemperie**: con tormenta (lluvia ≥ 0,75) o helada (≤ 0 °C), o atrapada en un charco, una hormiga fuera del nido pierde salud. Hay una nueva causa de muerte, `exposure` ("intemperie").
+
+**Comportamiento**
+- Las obreras no salen a forrajear con lluvia (≥ 0,25) ni con menos de 6 °C. Si están fuera cuando empieza, pasan a **Resguardándose** (`shelter`), vuelven al nido y quedan en reserva, disponibles para excavar o retirar cadáveres. Cuando escampa, vuelven a salir.
+- Las exploradoras, además, **solo salen con luz** (se orientan por la vista): de noche se resguardan.
+- Las hormigas que vuelven con comida terminan su viaje aunque llueva.
+
+**Agua** (`World`, `worldgen`)
+- **Estanques** (3 por defecto): agua permanente e intransitable.
+- **Hondonadas** (5) y **orillas** de los estanques: con la lluvia se encharcan, las zonas más hondas primero.
+- Un charco es intransitable mientras dura, borra el rastro y conserva la comida que tenga debajo. Las hormigas atrapadas por la crecida nadan a la orilla y sufren daño.
+- Las plantas junto a un estanque no sufren sequía y producen más.
+
+**Vegetación** (`systems/VegetationSystem.ts`, sustituye a la renovación con tope de la Fase 1)
+- 18 plantas en terreno firme, una cuarta parte en las orillas. Son la única fuente renovable de comida.
+- Producción = `plantRate × luz × estación × agua`. Por estación: primavera ×1, verano ×1,3, otoño ×0,8 e invierno ×0,05. El agua es la humedad del suelo, o garantizada junto a un estanque.
+- El alimento cae alrededor de la planta, hasta 40 unidades por planta y 1400 en el mundo. Se anuncia con `food:spawned`, así que la conservación de masa sigue comprobándose.
+- Como las plantas están en sitios fijos, las obreras forman rastros estables hacia ellas.
+
+**Interfaz**
+- Reloj con hora, estación y día, icono y descripción del tiempo, y temperatura del aire y del nido. Al pasar el ratón, la humedad y el nivel de los charcos.
+- Superficie:
+  - estanques y charcos en azul, y las hondonadas más oscuras;
+  - plantas como brotes que crecen con lo que han producido (pardos en invierno);
+  - tinte nocturno según la luz y trazos de lluvia según su intensidad.
+- Subterráneo: el cielo sobre el corte sigue la luz del día.
+- Nueva gráfica **Historia · clima**: aire, nido y lluvia, con soporte de valores negativos (heladas). La gráfica de población añade las hormigas fuera del nido.
+- Mortalidad con la causa "intemperie". Nuevo estado "Resguardándose" con su color.
+- `node --run sim` añade estación, temperatura y tiempo.
+
+**Pruebas** (100 en total, 18 nuevas en `tests/climate.test.ts`)
+- Funciones puras: estaciones, luz, curvas de temperatura, factores a 20 °C, puesta nula con frío, evaporación por calor y lluvia, y agua para las plantas.
+- Reloj: las cuatro estaciones en orden, y el suelo con menos amplitud térmica que el aire. Tiempo atmosférico por episodios y determinista.
+- Feromonas: la lluvia y el calor las eliminan antes.
+- Charcos: bloquean, borran el rastro, conservan la comida y se secan. Una hormiga atrapada nada a la orilla y sufre daño. La tormenta mata por exposición (causa `exposure`). El frío reduce la velocidad.
+- Comportamiento: sin forrajeo con lluvia y vuelta al escampar; la obrera sorprendida por la lluvia se resguarda; las exploradoras solo salen con luz; el frío reduce el hambre, el desarrollo y la puesta.
+- Vegetación: solo produce de día; la comida generada se anuncia; tope por planta; más en verano que en invierno y más junto al agua. El mundo generado tiene estanques, hondonadas y plantas.
+- Integración en un año comprimido: la colonia y la reina pasan el invierno, la puesta invernal es mínima, vuelve a poner en primavera y casi no hay muertes por hambre.
+- Las pruebas de comportamiento anteriores usan un clima estable (`STABLE_CLIMATE`, 20 °C y sin lluvia) para no depender del clima.
+- Prueba de humo: reloj con estación, tiempo y temperatura, y gráfica de clima. Si el tiempo deja a todas las hormigas bajo tierra, omite el clic en superficie en vez de fallar.
+
+**Comprobación manual**
+- **Partida por defecto, 2 años** (80 días, semilla 1337):
+  - la población crece de 80 a unas 160-180 adultas y se estabiliza, con la reina viva;
+  - ninguna muerte por hambre, intemperie ni de cría;
+  - en invierno no hay puesta, la cría se detiene y las reservas bajan (888 → 763 el primer invierno, 1110 → 1014 el segundo); en primavera vuelve la puesta y las reservas se recuperan.
+- **Clima de una partida** (semilla 1337, 1 año): 74 episodios de tiempo (31 de lluvia). Los charcos llegan a cubrir hasta 537 celdas y se secan. 146 hormigas sufrieron daño por intemperie, pero ninguna murió: se resguardan a tiempo. Las exploradoras no salen de noche, y las plantas produjeron unas 2900 unidades, más las de la orilla.
+- **8 semillas con el ciclo de vida acelerado**, durante un año: ninguna hormiga dentro de la tierra ni atascada, y sin muertes de cría ni por hambre. Con obreras de solo 4 días de vida, la colonia llega a la primavera muy mermada (unas 5 adultas y la reina): es lo esperable con vidas tan cortas frente a un invierno de 10 días.
+
+**Problemas encontrados y corregidos durante la fase**
+- Las hondonadas se inundaban enteras con cualquier lluvia larga. Ajusté el ritmo de subida y drenaje de los charcos.
+- Con vidas cortas (configuración de prueba acelerada), un invierno sin puesta extinguía la colonia, porque las obreras morían de vejez antes de la primavera. Ahora el envejecimiento también se ralentiza con el frío (edad fisiológica), como en los insectos reales.
+- **Error de la Fase 3 que destapó el clima**: una exploradora que descansaba bajo tierra a mitad de un aviso lo reanudaba con la navegación de superficie y atravesaba la tierra. Ahora, bajo tierra, el aviso se da por entregado. Tiene prueba de regresión.
 
 ### Fase 3 · Hormiguero subterráneo
 
@@ -114,7 +186,7 @@ _Última actualización: 2026-12-22 · Fase actual: **3 completada** · Próxima
 
 **Otros cambios**
 - Colonia inicial: 1 reina, 70 obreras, 5 nodrizas y 4 exploradoras (80 adultas), más 14 individuos de cría.
-- Nuevo sistema `brood` en el pipeline (desde la Fase 3: `nest → behavior → metabolism → brood → mortality → corpses → pheromones → foodRegrowth → stats`).
+- Nuevo sistema `brood` en el pipeline (secuencia actual, desde la Fase 4: `environment → nest → behavior → metabolism → brood → mortality → corpses → pheromones → vegetation → stats`).
 - `MortalitySystem` detecta la muerte de la reina y la extinción de la colonia (`colony:extinct`).
 - Contabilidad del alimento ampliada: lo que dan las nodrizas y lo invertido en huevos cuentan como consumo, y la prueba de conservación lo incluye.
 - `lifespanScale` en la configuración, para pruebas de varias generaciones.
@@ -153,7 +225,7 @@ _Última actualización: 2026-12-22 · Fase actual: **3 completada** · Próxima
 
 **Ecosistema**
 - Mundo en rejilla con rocas generadas proceduralmente y un nido despejado.
-- Alimento por celda, **limitado** (tope `maxWorldFood`) y **renovable** (cada `foodSpawnInterval` ticks aparece un parche si hay menos comida que el tope).
+- Alimento por celda, **limitado** (tope `maxWorldFood`) y **renovable** (en la Fase 1, un parche nuevo cada cierto tiempo; desde la Fase 4, lo producen las plantas).
 - Feromonas `home` y `food` con depósito, tope por celda, **evaporación** exponencial y **difusión** que no atraviesa rocas; incluye un multiplicador ambiental preparado para el clima.
 
 **Obreras**
@@ -179,7 +251,6 @@ _Última actualización: 2026-12-22 · Fase actual: **3 completada** · Próxima
 
 ## ⏳ Funcionalidades pendientes
 - Soldados (Fase 5): su perfil **no** está registrado y el código lanza un error si se intenta crearlos.
-- Día/noche, estaciones, clima, vegetación y agua (Fase 4).
 - Depredadores, colonias rivales, defensa y evasión de amenazas (Fase 5).
 - Zoom y desplazamiento, guardar y cargar partida, registro de eventos (Fase 6).
 - Posibles ampliaciones fuera del roadmap actual: vuelos nupciales y reinas nuevas, polietismo por edad, varias entradas al hormiguero, remodelación o abandono de cámaras.
@@ -190,26 +261,33 @@ _Última actualización: 2026-12-22 · Fase actual: **3 completada** · Próxima
 | 1 | **No hay comprobación de tipos**: el entorno no tiene npm/tsc. Node elimina los tipos sin verificarlos. El `tsconfig.json` está listo para `tsc --noEmit` en cuanto haya npm. | Media |
 | 2 | **Navegación subterránea omnisciente**: bajo tierra las hormigas siguen campos BFS, como si conocieran el mapa del nido. No hay feromonas subterráneas, ni congestión (los túneles tienen 1 celda de ancho y las hormigas se cruzan sin chocar), y hay una sola entrada. | Baja |
 | 3 | Las reservas pueden **superar la capacidad en unas décimas**: `putBack` (sobrantes de las nodrizas, comida de las que mueren bajo tierra) no comprueba el límite, porque esa comida ya estaba dentro. Es intencionado para conservar la masa; la UI puede mostrar, por ejemplo, 222,6/222. | Baja |
-| 4 | Con la comida que sobra en el mundo por defecto, **la mayoría de las obreras pasa mucho tiempo en reserva** (unas 150-210 de 228 bajo tierra al día 60). Es la regulación esperada; la Fase 4, con estaciones y escasez, hará que el forrajeo varíe. | Informativa |
+| 4 | **La comida apenas escasea**: las plantas y los parches iniciales mantienen unas 700-1100 unidades en el mundo, y la comida del suelo no se estropea. El forrajeo lo limita sobre todo la capacidad de los almacenes y, ahora, el clima, no la escasez. Una ampliación natural: que la comida del suelo se pudra o la coman otros animales (Fase 5). | Informativa |
 | 5 | **El espacio subterráneo es finito** (100×60): cuando no hay sitio para una cámara, no se planifica y no hay ningún aviso en la UI. Las cámaras no se remodelan ni se abandonan. | Baja |
-| 6 | Rendimiento: unos 2350 ticks/s en la partida por defecto de 60 días (mejora frente a la Fase 2, porque las obreras en reserva cuestan poco). `findAnt`, `findBrood` y `findCorpse`, y la búsqueda de objetivos de nodrizas y retiradoras, siguen siendo lineales. Se optimizará con índices en la Fase 7. | Baja |
+| 6 | Rendimiento: unos 1840 ticks/s en la partida por defecto de 2 años (unos 2350 en la Fase 3: el entorno, la inundación y la vegetación cuestan algo). `findAnt`, `findBrood` y `findCorpse`, y la búsqueda de objetivos de nodrizas y retiradoras, siguen siendo lineales. Se optimizará con índices en la Fase 7. | Baja |
 | 7 | Sincronización: las hormigas creadas a la vez actúan en oleadas, y se nota en la primera ola de muertes por vejez. | Baja |
 | 8 | La reina come sola de las reservas si su hambre es crítica, aunque esté lejos del almacén. Es una simplificación que representa la trofalaxia con cualquier obrera. Y sigue el error 6 de la Fase 2: muere de hambre en aproximadamente un día sin comida. | Baja |
 | 9 | Los cadáveres de la superficie lejos del nido solo se descomponen. El montículo de tierra es un contador visual, sin efecto en el mundo. | Informativa |
-| 10 | El rodeo de obstáculos en superficie es heurístico: no está garantizado con rocas muy cóncavas. | Baja |
+| 10 | El rodeo de obstáculos en superficie es heurístico: no está garantizado con rocas muy cóncavas, ni con charcos que crecen alrededor de una hormiga. | Baja |
+| 11 | **El clima es uniforme en todo el mapa** (no hay microclimas, sombra ni viento), y **la lluvia no afecta al subsuelo**: el hormiguero no se inunda. | Baja |
+| 12 | **El agua no se bebe**: no hay sed; el agua actúa como obstáculo, como peligro (charcos) y como fuente de riego para las plantas. | Informativa |
+| 13 | La **edad es fisiológica**: avanza más despacio con frío. El inspector y la tarjeta de la reina muestran esa edad, que con frío va por detrás del calendario. | Informativa |
+| 14 | Una hormiga atrapada por la crecida nada en línea recta hacia la celda seca más cercana. Si hay roca justo en medio, puede quedarse quieta en el agua (y sufrir daño) hasta que el charco baje. No se ha visto en las pruebas. | Baja |
+| 15 | La noche solo afecta directamente a las exploradoras; a las obreras, a través de la temperatura (las noches frías las aletargan o las retienen). | Informativa |
 
 **Corregido en la Fase 3**: el error 2 de la Fase 2 (reservas que crecían sin límite) y el error 7 (la cría casi no se veía: ahora tiene su propia vista).
 
+**Corregido en la Fase 4**: una exploradora que descansaba bajo tierra a mitad de un aviso atravesaba la tierra al reanudarlo (error latente de la Fase 3; con prueba de regresión).
+
 No hay errores críticos abiertos.
 
-## ➡️ Próxima fase: Fase 4 · Ecosistema dinámico
-1. Reloj ambiental: ciclo día/noche (1 día = 1800 ticks) y estaciones, con un nuevo sistema `EnvironmentSystem` al principio de la secuencia de cada tick.
-2. Temperatura y actividad: el frío reduce la velocidad y la actividad de forrajeo; el calor acelera la evaporación de las feromonas (`PheromoneSystem.evaporationMultiplier` ya está preparado para eso).
-3. Lluvia: borra o diluye las feromonas de superficie y obliga a resguardarse en el nido (las obreras en reserva ya existen).
-4. Vegetación que produce alimento según la estación, en lugar de la renovación con tope de la Fase 1 (`FoodRegrowthSystem`).
-5. Agua: charcos o fuentes que las hormigas evitan o aprovechan.
-6. Interfaz: indicador de hora, estación y clima, tinte nocturno en el mapa y gráficas con la estacionalidad.
-7. Pruebas: ciclos, efecto del clima en las feromonas, producción estacional, conservación de la comida con vegetación y supervivencia de la colonia a un invierno.
+## ➡️ Próxima fase: Fase 5 · Amenazas (no se empieza sin autorización)
+1. **Feromona de alarma**: un tercer campo (`alarm`), de evaporación rápida, que deja quien detecta una amenaza o recibe daño. Atrae a las soldados y hace huir a las demás.
+2. **Soldados**: registrar su perfil y su FSM (patrullar, acudir a la alarma, combatir, volver), con su demanda en `casteDemand`/`allocateCaste`, que crecerá cuando haya amenazas recientes.
+3. **Depredadores** (por ejemplo, arañas o pájaros): una entidad nueva con su propio comportamiento (cazar hormigas en superficie, mejor de día) y un sistema que los genera según la estación. Las hormigas los evitan.
+4. **Combate**: daño, salud y muerte por ataque (nueva causa de muerte), con cadáveres que se retiran igual que ahora.
+5. **Colonias rivales**: una segunda colonia con su propio nido, feromonas propias y territorio. Disputa por las plantas y combate en las fronteras.
+6. **Interfaz**: amenazas en el mapa, alarma visible, soldados en la distribución por castas y registro de ataques.
+7. **Pruebas**: alarma (depósito, evaporación y respuesta), soldados que acuden y combaten, huida de las obreras, depredación, que una colonia sin defensa pierda más hormigas, y determinismo con dos colonias.
 
 ## 🏛 Decisiones arquitectónicas
 1. **Simulación sin DOM, UI de solo lectura.** Permite pruebas, ejecución headless y, en el futuro, un Web Worker.
@@ -232,3 +310,8 @@ No hay errores críticos abiertos.
 18. **Las reservas siguen siendo un total por colonia** (Fase 3). La capacidad la dan las cámaras de almacén, y para guardar o sacar comida hay que ir físicamente a una de ellas, pero no se lleva la cuenta de cuánta comida hay en cada cámara. Simplifica la contabilidad (la conservación de masa no cambia) sin perder el efecto espacial.
 19. **Las tareas de obrera se reclutan con el mismo umbral de respuesta que las castas** (Fase 3). `NestSystem` publica la demanda y cada obrera decide localmente en puntos de decisión (al guardar, en reserva, al sacar tierra). No hay asignación central.
 20. **Las pruebas no deben depender de coordenadas que caigan en tierra por casualidad.** Los helpers `inChamber` y `chamberPoint` colocan a las entidades en celdas excavadas reales.
+21. **El clima es un estado plano más funciones puras** (Fase 4). `Environment` vive en `SimState`; `climate.ts` contiene las curvas (temperatura, luz, factores) sin acceso al estado, y `EnvironmentSystem` las aplica. Se pueden probar aisladas y la UI solo lee.
+22. **20 °C es la referencia neutra** (Fase 4): todos los factores climáticos valen 1 a esa temperatura. Así, las pruebas de comportamiento usan `STABLE_CLIMATE` y no cambian al añadir el clima.
+23. **El clima actúa por mecanismos fisiológicos, no por reglas especiales** (Fase 4). El frío escala el metabolismo, el envejecimiento, el desarrollo, la puesta y la velocidad. La supervivencia invernal emerge de eso y de las reservas, sin ningún "modo invierno" programado.
+24. **La comida solo la crean las plantas** (Fase 4), y se anuncia con `food:spawned` para la contabilidad de masa. La comida de una celda encharcada se conserva; no se pierde.
+25. **El agua reutiliza `obstacles`** (Fase 4): 1 = roca, 2 = estanque, y una máscara `flooded` para los charcos temporales. `isBlocked` los trata igual, así que todos los comportamientos los evitan sin cambiar su código. La feromona no se difunde por el agua.

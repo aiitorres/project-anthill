@@ -14,12 +14,14 @@ import { StatsRecorder } from '../stats/StatsRecorder.ts';
 import { BehaviorSystem } from '../systems/BehaviorSystem.ts';
 import { BroodSystem } from '../systems/BroodSystem.ts';
 import { CorpseSystem } from '../systems/CorpseSystem.ts';
-import { FoodRegrowthSystem } from '../systems/FoodRegrowthSystem.ts';
 import { MetabolismSystem } from '../systems/MetabolismSystem.ts';
 import { MortalitySystem } from '../systems/MortalitySystem.ts';
+import { EnvironmentSystem } from '../systems/EnvironmentSystem.ts';
 import { emptyNestStatus, NestSystem } from '../systems/NestSystem.ts';
 import { PheromoneSystem } from '../systems/PheromoneSystem.ts';
 import { StatsSystem, takeSample } from '../systems/StatsSystem.ts';
+import { VegetationSystem } from '../systems/VegetationSystem.ts';
+import { initialEnvironment, type Environment } from '../ecosystem/climate.ts';
 import { makeConfig, type ConfigOverrides, type SimConfig } from './config.ts';
 import type { NestStatus, SimEvents, SimState, System } from './SimState.ts';
 
@@ -37,7 +39,8 @@ export interface SimulationOptions {
  * igual en el navegador, en Node (pruebas) y en scripts headless.
  *
  * Orden del pipeline por tick:
- *   nest → behavior → metabolism → brood → mortality → corpses → pheromones → foodRegrowth → stats
+ *   environment → nest → behavior → metabolism → brood → mortality → corpses
+ *   → pheromones → vegetation → stats
  */
 export class Simulation implements SimState {
   readonly config: SimConfig;
@@ -48,6 +51,7 @@ export class Simulation implements SimState {
   readonly colony: Colony;
   readonly stats: StatsRecorder;
   readonly underground: Underground;
+  readonly environment: Environment;
   readonly systems: readonly System[];
   ants: Ant[] = [];
   brood: Brood[] = [];
@@ -68,10 +72,13 @@ export class Simulation implements SimState {
       food: new PheromoneField(w, h, this.config.pheromones.food),
     };
     this.underground = options.underground ?? buildInitialNest(this.config, this.rng);
+    this.environment = initialEnvironment(this.config);
     this.colony = new Colony(1, this.world.nest, this.config.initialColonyFood);
     this.stats = new StatsRecorder(this.config.statsMaxSamples, this.config.statsSampleInterval);
     const nestSystem = new NestSystem();
+    const environmentSystem = new EnvironmentSystem();
     this.systems = [
+      environmentSystem,
       nestSystem,
       new BehaviorSystem(),
       new MetabolismSystem(),
@@ -79,10 +86,11 @@ export class Simulation implements SimState {
       new MortalitySystem(),
       new CorpseSystem(),
       new PheromoneSystem(),
-      new FoodRegrowthSystem(),
+      new VegetationSystem(),
       new StatsSystem(),
     ];
 
+    environmentSystem.update(this); // clima y velocidades válidos antes del primer tick
     nestSystem.update(this); // capacidades y demanda válidas antes del primer tick
     if (options.spawnInitialAnts !== false) this.foundColony();
     this.stats.record(takeSample(this));
@@ -218,11 +226,12 @@ export class Simulation implements SimState {
     }
     let hb = 0;
     for (const b of this.brood) {
-      hb = (hb * 31 + b.id + b.stageTicks * 3 + Math.round(b.hunger * 1000)) | 0;
+      hb = (hb * 31 + b.id + Math.round(b.stageTicks * 100) * 3 + Math.round(b.hunger * 1000)) | 0;
     }
     return (
       `${this.tick}:${this.ants.length}:${this.brood.length}:${this.corpses.length}:` +
-      `${this.underground.version}:${this.colony.foodStored.toFixed(4)}:${h}:${hb}:${this.rng.getState()}`
+      `${this.underground.version}:${this.colony.foodStored.toFixed(4)}:${h}:${hb}:` +
+      `${this.environment.weather}:${this.world.floodedCells()}:${this.world.totalFood().toFixed(3)}:${this.rng.getState()}`
     );
   }
 }

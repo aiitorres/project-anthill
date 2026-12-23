@@ -31,7 +31,7 @@ export class Colony {
   eggInvestment = 0;
 
   births = 0;
-  deaths: Record<DeathCause, number> = { starvation: 0, old_age: 0 };
+  deaths: Record<DeathCause, number> = { starvation: 0, old_age: 0, exposure: 0 };
   broodDeaths: Record<BroodStage, number> = { egg: 0, larva: 0, pupa: 0 };
 
   /** Id de la reina viva, o null si no hay reina. */

@@ -9,6 +9,14 @@ export const COLORS = {
   pheroFood: [224, 168, 74] as const,
   nest: '#c9a46b',
   selection: '#ffffff',
+  /** Ecosistema (Fase 4). */
+  pond: [34, 70, 108] as const,
+  pondEdge: [52, 96, 138] as const,
+  flood: [46, 92, 132] as const,
+  plant: '#6fbf73',
+  plantWinter: '#8a7a5a',
+  night: [6, 10, 26] as const,
+  rain: 'rgba(160,190,220,0.35)',
 };
 
 /** Color por estado de comportamiento (canvas y barras de actividad). */
@@ -27,6 +35,7 @@ export const STATE_COLORS: Record<string, string> = {
   // Obrera: hormiguero
   store: '#f0c36a',
   idle: '#8a93a3',
+  shelter: '#7fa7c9',
   dig: '#c08a5a',
   haulSoil: '#a0704a',
   undertake: '#9aa5b5',

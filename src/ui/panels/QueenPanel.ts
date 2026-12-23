@@ -1,5 +1,6 @@
 import { STATE_LABELS } from '../../behavior/registry.ts';
-import { eggsPerDay } from '../../entities/reproduction.ts';
+import { layRatePerTick } from '../../behavior/castes/queen.ts';
+import { layingFactor } from '../../ecosystem/climate.ts';
 import type { Simulation } from '../../sim/Simulation.ts';
 import { fmt, h } from '../dom.ts';
 import { CASTE_COLORS } from '../theme.ts';
@@ -44,14 +45,16 @@ export class QueenPanel {
       return;
     }
 
-    const rate = eggsPerDay(c.foodStored, sim.ants.length, sim.config);
+    const rate = layRatePerTick(sim) * sim.config.ticksPerDay;
+    const warmth = layingFactor(sim.environment.soilTemp);
+    const why = warmth <= 0 ? ' · nido frío: no pone' : warmth < 1 ? ` · ${fmt(warmth * 100, 0)} % por el frío` : '';
     this.body.replaceChildren(
       h('div', { class: 'queen-status alive', text: `Viva · ${STATE_LABELS[q.state] ?? q.state}` }),
       row('Salud', meter(q.health, '#7ccf8a')),
       row('Hambre', meter(q.hunger, '#e07a5f')),
       row('Edad', `${fmt(q.age / sim.config.ticksPerDay, 1)} / ${fmt(q.lifespan / sim.config.ticksPerDay, 0)} días`),
       row('Huevos', fmt(c.eggsLaid)),
-      row('Puesta', `${fmt(rate, 1)} / día (máx. ${fmt(sim.config.queenMaxEggsPerDay)})`),
+      row('Puesta', `${fmt(rate, 1)} / día (máx. ${fmt(sim.config.queenMaxEggsPerDay)})${why}`),
     );
   }
 }

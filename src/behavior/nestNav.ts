@@ -121,7 +121,7 @@ function stepToward(ant: Ant, tx: number, ty: number, speed: number): void {
   const dist = Math.hypot(dx, dy);
   if (dist < 1e-6) return;
   ant.heading = Math.atan2(dy, dx);
-  const step = Math.min(speed, dist);
+  const step = Math.min(speed * ant.speedMul, dist);
   ant.x += (dx / dist) * step;
   ant.y += (dy / dist) * step;
 }

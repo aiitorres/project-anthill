@@ -26,6 +26,12 @@ export interface StatSample {
   corpses: number;
   /** Adultas bajo tierra. */
   underground: number;
+  /** Clima (Fase 4): temperaturas (°C), lluvia (0..1), luz (0..1) y celdas encharcadas. */
+  airTemp: number;
+  soilTemp: number;
+  rain: number;
+  light: number;
+  flooded: number;
 }
 
 export type NumericStatKey = {

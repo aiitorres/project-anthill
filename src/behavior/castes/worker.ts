@@ -2,6 +2,7 @@ import type { Ant } from '../../entities/Ant.ts';
 import { getCasteProfile } from '../../entities/castes.ts';
 import { needsRemoval, type Corpse } from '../../entities/Corpse.ts';
 import { eatFromCarried, eatFromWorld } from '../../entities/metabolism.ts';
+import { canForage } from '../../ecosystem/climate.ts';
 import { SOIL } from '../../ecosystem/Underground.ts';
 import type { SimState } from '../../sim/SimState.ts';
 import {
@@ -9,6 +10,7 @@ import {
   HUNGRY,
   makeGoHomeToEat,
   makeRestState,
+  makeShelterState,
   navigateHome,
   needsInterrupt,
   observeStores,
@@ -29,6 +31,7 @@ import { layTrail, moveForward, steerByField, steerToward, turnAround, wander } 
  *                         │ hace falta excavar ──► dig ⇄ haulSoil
  *                         │ hay cadáveres en el nido ──► undertake → haulCorpse
  *  Interrupciones: rest (energía) y goHomeToEat (hambre).
+ *  Lluvia o frío (`canForage`): no sale; si está fuera, shelter → idle.
  *
  * - explore: (en superficie) deambula siguiendo el rastro de COMIDA; deja rastro de NIDO.
  * - return:  con carga, vuelve al nido; deja rastro de COMIDA.
@@ -51,6 +54,7 @@ export const WORKER_STATES = {
   haulCorpse: 'haulCorpse',
   goHomeToEat: 'goHomeToEat',
   rest: 'rest',
+  shelter: 'shelter',
 } as const;
 
 export const STATE_LABELS: Record<string, string> = {
@@ -65,6 +69,7 @@ export const STATE_LABELS: Record<string, string> = {
   haulCorpse: 'Llevando un cadáver',
   goHomeToEat: 'Regresando a comer',
   rest: 'Descansando',
+  shelter: 'Resguardándose',
 };
 
 const COLLECT_TIMEOUT = 240;
@@ -94,7 +99,7 @@ function nextInNest(ant: Ant, s: SimState): string {
   const task = recruitTask(ant, s);
   if (task === 'dig') return WORKER_STATES.dig;
   if (task === 'undertake') return WORKER_STATES.undertake;
-  return ant.knownStorageFull ? WORKER_STATES.idle : WORKER_STATES.explore;
+  return ant.knownStorageFull || !canForage(s.environment, s.config) ? WORKER_STATES.idle : WORKER_STATES.explore;
 }
 
 const explore: StateDef<Ant, SimState> = {
@@ -103,9 +108,11 @@ const explore: StateDef<Ant, SimState> = {
     ant.target = null;
   },
   update(ant, s) {
+    const weatherOk = canForage(s.environment, s.config);
     if (ant.layer === 'underground') {
       const interrupt = needsInterrupt(ant, s);
       if (interrupt) return interrupt;
+      if (!weatherOk) return WORKER_STATES.idle;
       travel(ant, s, { to: 'surface' }, profile.speed);
       return null;
     }
@@ -113,6 +120,7 @@ const explore: StateDef<Ant, SimState> = {
     if (ant.energy >= TIRED && s.world.foodAt(ant.x, ant.y) > 0) return harvest(ant, s);
     const interrupt = needsInterrupt(ant, s);
     if (interrupt) return interrupt;
+    if (!weatherOk) return WORKER_STATES.shelter;
 
     if (s.world.isInNest(ant.x, ant.y)) {
       ant.trailBudget = 1;
@@ -141,6 +149,7 @@ const collect: StateDef<Ant, SimState> = {
     if (ant.energy >= TIRED && s.world.foodAt(ant.x, ant.y) > 0) return harvest(ant, s);
     const interrupt = needsInterrupt(ant, s);
     if (interrupt) return interrupt;
+    if (!canForage(s.environment, s.config)) return WORKER_STATES.shelter;
     const t = ant.target;
     if (!t || s.world.foodAt(t.x, t.y) <= 0 || ant.stateTicks > COLLECT_TIMEOUT) {
       return WORKER_STATES.explore;
@@ -213,7 +222,7 @@ const idle: StateDef<Ant, SimState> = {
       const task = recruitTask(ant, s);
       if (task === 'dig') return WORKER_STATES.dig;
       if (task === 'undertake') return WORKER_STATES.undertake;
-      if (!ant.knownStorageFull) return WORKER_STATES.explore;
+      if (!ant.knownStorageFull && canForage(s.environment, s.config)) return WORKER_STATES.explore;
     }
     const kind = s.underground.completeChambers('rest').length > 0 ? 'rest' : 'storage';
     loiterIn(ant, s, kind, profile.speed);
@@ -396,6 +405,13 @@ const rest = makeRestState(profile, (ant, s) => {
   return inNest(ant, s) ? nextInNest(ant, s) : WORKER_STATES.explore;
 });
 
+/** Con lluvia o frío vuelve al nido; ya dentro, pasa a la reserva (idle). */
+const shelter = makeShelterState(
+  profile,
+  (ant, s) => ant.layer === 'underground' || canForage(s.environment, s.config),
+  (ant, s) => (canForage(s.environment, s.config) ? WORKER_STATES.explore : WORKER_STATES.idle),
+);
+
 export const workerBehavior = new StateMachine<Ant, SimState>([
   explore,
   collect,
@@ -408,4 +424,5 @@ export const workerBehavior = new StateMachine<Ant, SimState>([
   haulCorpse,
   goHomeToEat,
   rest,
+  shelter,
 ]);

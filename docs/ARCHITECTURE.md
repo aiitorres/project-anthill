@@ -6,8 +6,9 @@
 |---|---|
 | Simulación funcional, no decorativa | El modelo corre sin UI (Node, pruebas, CLI). La UI solo lee el estado. |
 | Comportamiento individual autónomo | Cada hormiga tiene una FSM; sin coordinación central. Los rastros y patrones de la colonia emergen de reglas locales. |
-| Recursos limitados y renovables | El alimento se conserva (prueba de conservación de masa): solo aparece por reglas de renovación explícitas. |
-| Feromonas que se disipan y responden al ambiente | Campos escalares con evaporación y difusión; multiplicador ambiental conectado al clima en la Fase 4. |
+| Recursos limitados y renovables | El alimento se conserva (prueba de conservación de masa): solo lo crean las plantas, según la estación, la luz y el agua. |
+| Feromonas que se disipan y responden al ambiente | Campos escalares con evaporación y difusión. El calor acelera la evaporación, la lluvia lava los rastros y los charcos los borran. |
+| Ecosistema dinámico | Reloj ambiental con día/noche, estaciones, tiempo atmosférico y temperatura de aire y suelo. Los efectos son fisiológicos (metabolismo, velocidad, desarrollo, puesta) y de comportamiento (resguardarse), no decorativos. |
 | Ciclo de vida real | La población solo crece por reproducción: la reina pone huevos con las reservas, las nodrizas crían a las larvas y la casta se decide al eclosionar según lo que necesite la colonia. Sin reina, la colonia se extingue. |
 | Hormiguero subterráneo funcional | El espacio del nido es un recurso: los almacenes limitan las reservas, las cámaras de cría limitan la puesta y la colonia excava cámaras nuevas cuando se llenan. Las hormigas se desplazan de verdad por los túneles. |
 | Crecimiento durante meses | Capas con dependencias en una sola dirección, sistemas enchufables, determinismo para depurar, pruebas por módulo. |
@@ -49,7 +50,7 @@ Reglas:
   
   Cada hormiga tiene `layer` (`surface` o `underground`) y una posición continua en las coordenadas de esa capa.
 - **Pipeline por tick** (orden fijo y determinista):
-  `nest → behavior → metabolism → brood → mortality → corpses → pheromones → foodRegrowth → stats`
+  `environment → nest → behavior → metabolism → brood → mortality → corpses → pheromones → vegetation → stats`
 - **Determinismo**: toda la aleatoriedad pasa por `Rng` con semilla. Con la misma semilla se obtiene el mismo resultado (hay una prueba que lo comprueba).
 - **Eventos**: `EventBus` tipado (`ant:born`, `ant:died`, `food:delivered`, `food:discovered`, `brood:laid`, `brood:stage`, `brood:eclosed`, `brood:died`, `queen:died`, `colony:extinct`…) para desacoplar estadísticas, registros y UI.
 
@@ -93,11 +94,36 @@ Reglas:
 - **Cadáveres** (`entities/Corpse.ts`, `CorpseSystem`): cada muerte deja uno, que se descompone tras `corpseDecayTicks`. Los que están dentro del nido contaminan a la cría de su cámara (`corpseContaminationDamage`), y por eso se retiran.
 - **Regulación que emerge del espacio**: almacenes llenos → las obreras se quedan en reserva y no forrajean; las reservas están acotadas → la puesta se ajusta; cría sin sitio → la reina no pone → se excava una cámara de cría.
 
+### Ecosistema dinámico (Fase 4)
+- **Clima** (`ecosystem/climate.ts`): funciones puras más el estado `Environment` (datos planos en `SimState.environment`).
+  - Reloj: 1 día = 1800 ticks; 4 estaciones de `daysPerSeason` días (10 por defecto: 1 año = 40 días). La partida empieza a mediados de primavera (`startYearFraction`).
+  - Luz: seno diurno entre las 6:00 y las 18:00, atenuado por nubes y lluvia.
+  - Temperatura del aire: media estacional (máxima a mitad del verano), más un ciclo diario (máxima hacia las 15:00) y el efecto del tiempo. Temperatura del suelo: tiende a la media estacional con inercia (`soilLagDays`) y nunca baja de `soilTempMin`. Es la temperatura del hormiguero.
+  - Tiempo atmosférico: episodios de despejado, nublado o lluvia (con intensidad), de duración aleatoria. La probabilidad de lluvia depende de la estación.
+  - Humedad del suelo y nivel de los charcos: suben con la lluvia y bajan con el sol y el drenaje.
+- **Referencia de 20 °C**: todos los factores valen 1 a 20 °C.
+  - `metabolicFactor(T)` escala el hambre, el gasto de energía, el **envejecimiento** (edad fisiológica), el desarrollo de la cría y el hambre de las larvas. Se usa la temperatura de la capa: el aire en superficie y el suelo bajo tierra.
+  - `speedFactor(T)` fija `ant.speedMul`, que aplican `moveForward` y `stepToward`.
+  - `layingFactor(Tsuelo)` escala la puesta: por debajo de 10 °C la reina no pone (invierno).
+  - `evaporationFactor` multiplica la evaporación de feromonas: el calor la sube y la lluvia la multiplica (`rainWash`).
+- **EnvironmentSystem** (primer sistema): avanza el reloj y el tiempo, y emite `env:season`, `env:weather` y `env:flood`. También recalcula la inundación cada 30 ticks y fija la velocidad de cada hormiga. Las hormigas en superficie a la intemperie con tormenta o helada, o atrapadas por un charco, pierden salud (causa de muerte `exposure`); las atrapadas nadan hacia la orilla.
+- **Agua** (`World`):
+  - `obstacles` distingue roca (1) y estanque (2, agua permanente).
+  - `depth` marca las zonas bajas: hondonadas y orillas de los estanques.
+  - `flooded` marca las celdas encharcadas: se inunda una celda si `depth > 1 − nivel`, las más hondas primero.
+  - Un charco es intransitable mientras dura, borra la feromona y conserva la comida que haya debajo.
+- **Vegetación** (`VegetationSystem`, sustituye a la renovación de la Fase 1):
+  - Las plantas se generan en el mundo, una cuarta parte en la orilla de los estanques.
+  - Cada planta acumula `plantRate × luz × estación × agua` y deja caer alimento a su alrededor, hasta `plantMaxFood` por planta y `maxWorldFood` en total.
+  - No produce de noche y casi nada en invierno; la sequía la reduce, salvo junto al agua.
+- **Comportamiento**: `canForage` (sin lluvia apreciable ni frío) y `canScout` (además, con luz). Las obreras no salen si no se cumple; si están fuera, pasan a `shelter` (estado común, `makeShelterState`) y luego a la reserva. Las exploradoras se resguardan de noche.
+- **Regulación que emerge**: en invierno la colonia vive de lo almacenado, porque no se forrajea ni se pone y el metabolismo es lento. En primavera se reactiva la puesta, y las plantas y la humedad marcan cuánto alimento hay.
+
 ### Comportamiento (IA)
 - `StateMachine` genérica **sin estado propio**: el estado vive en la entidad (`ant.state`, `ant.stateTicks`), así que una sola instancia sirve a toda una casta y el estado se puede serializar.
 - Cada casta tiene su archivo en `behavior/castes/` (`queen`, `worker`, `nurse` y `scout`) y se registra en `behavior/registry.ts`.
 - `behavior/steering.ts` reúne las primitivas compartidas: sensores de feromona (3 antenas), giro hacia un objetivo, deambular, locomoción con rodeo de obstáculos y depósito de rastro.
-- `behavior/common.ts` reúne lo que comparten las castas: umbrales fisiológicos, `needsInterrupt`, comer en el almacén (`eatAtStores`, `makeGoHomeToEat`), el descanso con bonificación en cámara (`makeRestState`) y el reclutamiento para tareas (`recruitTask`). Los ids de estado compartidos (`rest`, `goHomeToEat`) significan lo mismo en todas las castas.
+- `behavior/common.ts` reúne lo que comparten las castas: umbrales fisiológicos, `needsInterrupt`, comer en el almacén (`eatAtStores`, `makeGoHomeToEat`), el descanso con bonificación en cámara (`makeRestState`), el resguardo (`makeShelterState`) y el reclutamiento para tareas (`recruitTask`). Los ids de estado compartidos (`rest`, `goHomeToEat` y `shelter`) significan lo mismo en todas las castas.
 - `behavior/nestNav.ts`: navegación entre capas y dentro del hormiguero (`travel`, `followField`, `loiterIn`, `navigateHome`).
 - Las cargas que no son comida (tierra, cadáver, huevo) van en `ant.cargo`. La comida sigue en `ant.carrying`, que es lo que cuenta la conservación de masa.
 - Las necesidades fisiológicas (energía y hambre) interrumpen la tarea en curso mediante `needsInterrupt`.
@@ -129,7 +155,7 @@ src/
   sim/         config, SimState (contratos), Simulation (composición)
   entities/    Ant, Brood, Corpse, Colony, castes, metabolism, reproduction
   behavior/    StateMachine, steering, nestNav, common, registry, castes/<casta>.ts
-  ecosystem/   World, PheromoneField, worldgen, Underground, nestPlanner
+  ecosystem/   World, PheromoneField, worldgen, Underground, nestPlanner, climate
   systems/     un archivo por sistema del pipeline
   stats/       StatsRecorder
   ui/          App, SimRunner, theme, dom, render/ (Surface, Underground), panels/ (Stats, Queen, Nest, Inspector, Controls), charts/, styles.css
@@ -144,4 +170,5 @@ docs/          documentación técnica
 - **Nuevo sistema**: clase que implementa `System` en `systems/`, insertada en el pipeline de `Simulation` en el punto adecuado.
 - **Nuevo tipo de cámara**: añadirlo a `ChamberKind`, su franja de profundidad en `DEPTH_BANDS`, su capacidad por celda en `perCell`, su criterio en `chambersNeeded` y su color en `CHAMBER_COLORS`.
 - **Nueva tarea de obrera**: sus estados en `castes/worker.ts`, su demanda en `NestStatus` (que calcula `NestSystem`) y su rama en `recruitTask`.
+- **Nuevo efecto del clima**: una función pura en `climate.ts` (probada en `tests/climate.test.ts`), aplicada en el sistema que corresponda y leyendo `s.environment`. Si depende de un dato nuevo del entorno, ese dato se añade a `Environment` y lo actualiza `EnvironmentSystem`.
 - **Nuevo campo de feromona**: añadir el tipo a `PheromoneKind`, sus parámetros en `config.pheromones` y su creación en `Simulation`. `PheromoneSystem` lo procesa automáticamente.

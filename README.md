@@ -15,6 +15,11 @@ cámaras de cría, almacenes de capacidad limitada, cámaras de descanso y una z
 de residuos adonde se llevan los cadáveres. La pestaña "Subterráneo" lo muestra
 en corte vertical.
 
+El mundo cambia con el tiempo: hay día y noche, estaciones, lluvia que borra los
+rastros y encharca las zonas bajas, y temperaturas que aceleran o aletargan a las
+hormigas. La comida la producen las plantas según la estación, la luz y el agua.
+En invierno la colonia deja de forrajear y de criar, y vive de lo que almacenó.
+
 ## Requisitos
 - Node.js ≥ 23.6 (desarrollado con Node 26). **Sin dependencias**: no hace falta `npm install`.
 
@@ -23,7 +28,7 @@ en corte vertical.
 |---|---|
 | `node --run dev` | Servidor de desarrollo → http://localhost:5173 (`?seed=N` para fijar el mundo) |
 | `node --run test` | Pruebas automatizadas |
-| `node --run sim -- --ticks 36000 --seed 7` | Simulación sin interfaz con tabla de evolución |
+| `node --run sim -- --ticks 72000 --seed 7` | Simulación sin interfaz con tabla de evolución (72 000 ticks = 1 año) |
 | `node --run build` | Build estático en `dist/` |
 | `node --run check:ui -- captura.png` | Prueba de humo en Chrome real (requiere playwright-core; ver el script) |
 

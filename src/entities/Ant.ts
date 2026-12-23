@@ -12,7 +12,8 @@ export interface Target {
   id?: number;
 }
 
-export type DeathCause = 'starvation' | 'old_age';
+/** `exposure`: a la intemperie (tormenta, helada) o atrapada en un charco. */
+export type DeathCause = 'starvation' | 'old_age' | 'exposure';
 
 /** Capa en la que está la hormiga: sus (x, y) son coordenadas de esa capa. */
 export type Layer = 'surface' | 'underground';
@@ -35,7 +36,7 @@ export interface Ant {
   readonly colonyId: number;
   readonly caste: Caste;
 
-  /** Edad en ticks. */
+  /** Edad fisiológica en ticks: avanza más despacio con frío (ver MetabolismSystem). */
   age: number;
   /** Esperanza de vida individual (perfil de casta ± variación). */
   lifespan: number;
@@ -71,6 +72,14 @@ export interface Ant {
   knownNestFood: number;
   /** Si vio los almacenes llenos la última vez que estuvo en el nido. */
   knownStorageFull: boolean;
+
+  /**
+   * Multiplicador de velocidad por la temperatura de su capa (lo fija
+   * EnvironmentSystem cada tick; las primitivas de movimiento lo aplican).
+   */
+  speedMul: number;
+  /** Último daño sufrido: decide la causa si la salud llega a 0. */
+  harmedBy: 'starvation' | 'exposure' | null;
 
   alive: boolean;
   deathCause: DeathCause | null;
@@ -110,6 +119,8 @@ export function createAnt(
     detourTicks: 0,
     knownNestFood: 0,
     knownStorageFull: false,
+    speedMul: 1,
+    harmedBy: null,
     alive: true,
     deathCause: null,
   };

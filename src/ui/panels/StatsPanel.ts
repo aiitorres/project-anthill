@@ -19,6 +19,7 @@ export class StatsPanel {
   private activityBox: HTMLElement;
   private popChart: LineChart;
   private foodChart: LineChart;
+  private climateChart: LineChart;
 
   constructor() {
     const metric = (key: string, label: string, sub = '') =>
@@ -35,6 +36,8 @@ export class StatsPanel {
     const foodCanvas = h('canvas', { class: 'chart' });
     this.popChart = new LineChart(popCanvas);
     this.foodChart = new LineChart(foodCanvas);
+    const climateCanvas = h('canvas', { class: 'chart' });
+    this.climateChart = new LineChart(climateCanvas);
 
     this.root = h('aside', { class: 'sidebar' }, [
       card('Colonia', [
@@ -55,6 +58,7 @@ export class StatsPanel {
         legend([
           ['Adultas', '#d8cfbf'],
           ['Cría', BROOD_COLORS.larva!],
+          ['Fuera del nido', '#5aa9e6'],
         ]),
       ]),
       card('Historia · alimento', [
@@ -62,6 +66,14 @@ export class StatsPanel {
         legend([
           ['Reservas', '#e0a84a'],
           ['En el mundo', '#7ccf8a'],
+        ]),
+      ]),
+      card('Historia · clima', [
+        climateCanvas,
+        legend([
+          ['Aire °C', '#e07a5f'],
+          ['Nido °C', '#c9a46b'],
+          ['Lluvia (×10)', '#5aa9e6'],
         ]),
       ]),
     ]);
@@ -79,7 +91,8 @@ export class StatsPanel {
     this.els.births!.textContent = fmt(c.births);
     this.els.birthsSub!.textContent = `${fmt(c.eggsLaid)} huevos puestos`;
     this.els.deaths!.textContent = fmt(c.totalDeaths());
-    this.els.deathsSub!.textContent = `hambre ${c.deaths.starvation} · vejez ${c.deaths.old_age} · cría ${c.totalBroodDeaths()}`;
+    this.els.deathsSub!.textContent =
+      `hambre ${c.deaths.starvation} · vejez ${c.deaths.old_age} · intemperie ${c.deaths.exposure} · cría ${c.totalBroodDeaths()}`;
 
     this.queen.update(sim);
     this.nest.update(sim);
@@ -120,10 +133,20 @@ export class StatsPanel {
     this.popChart.draw([
       { label: 'Adultas', color: '#d8cfbf', values: sim.stats.series('population') },
       { label: 'Cría', color: BROOD_COLORS.larva!, values: sim.stats.series('brood') },
+      {
+        label: 'Fuera del nido',
+        color: '#5aa9e6',
+        values: sim.stats.all().map((x) => x.population - x.underground),
+      },
     ]);
     this.foodChart.draw([
       { label: 'Reservas', color: '#e0a84a', values: sim.stats.series('foodStored') },
       { label: 'Mundo', color: '#7ccf8a', values: sim.stats.series('worldFood') },
+    ]);
+    this.climateChart.draw([
+      { label: 'Aire', color: '#e07a5f', values: sim.stats.series('airTemp') },
+      { label: 'Nido', color: '#c9a46b', values: sim.stats.series('soilTemp') },
+      { label: 'Lluvia', color: '#5aa9e6', values: sim.stats.series('rain').map((r) => r * 10) },
     ]);
   }
 }

@@ -2,6 +2,7 @@ import type { Ant } from '../../entities/Ant.ts';
 import { getCasteProfile } from '../../entities/castes.ts';
 import { eatFromColony } from '../../entities/metabolism.ts';
 import { eggsPerDay } from '../../entities/reproduction.ts';
+import { layingFactor } from '../../ecosystem/climate.ts';
 import type { SimState } from '../../sim/SimState.ts';
 import { RESTED, TIRED } from '../common.ts';
 import { chamberHere, loiterIn } from '../nestNav.ts';
@@ -40,9 +41,13 @@ const QUEEN_TOO_HUNGRY = 0.9;
 
 const profile = getCasteProfile('queen');
 
-/** Ritmo de puesta actual de la colonia, en huevos por tick. */
+/**
+ * Ritmo de puesta actual, en huevos por tick: depende de las reservas y de
+ * la temperatura del hormiguero (por debajo de 10 °C no pone: invierno).
+ */
 export function layRatePerTick(s: SimState): number {
-  return eggsPerDay(s.colony.foodStored, s.ants.length, s.config) / s.config.ticksPerDay;
+  const base = eggsPerDay(s.colony.foodStored, s.ants.length, s.config);
+  return (base * layingFactor(s.environment.soilTemp)) / s.config.ticksPerDay;
 }
 
 /** ¿Hay sitio para más cría en las cámaras de cría? */

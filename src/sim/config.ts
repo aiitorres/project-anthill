@@ -37,9 +37,8 @@ export interface SimConfig {
 
   rockCount: number;
   initialFoodPatches: number;
-  /** Tope de alimento total en el mundo; por debajo se generan nuevos parches. */
+  /** Tope de alimento total en el mundo: por encima, las plantas no producen. */
   maxWorldFood: number;
-  foodSpawnInterval: number;
 
   pheromones: { home: PheromoneParams; food: PheromoneParams };
   pheromoneDiffusionInterval: number;
@@ -113,6 +112,47 @@ export interface SimConfig {
   /** Salud que pierde por tick la cría por cada cadáver sin retirar en su cámara. */
   corpseContaminationDamage: number;
 
+  // ── Ecosistema dinámico (Fase 4) ────────────────────────────
+  daysPerSeason: number;
+  /** Momento del año en que empieza la partida (0 = inicio de la primavera). */
+  startYearFraction: number;
+  /** Temperatura media anual, amplitud estacional y diaria (°C). */
+  tempMean: number;
+  tempSeasonAmp: number;
+  tempDailyAmp: number;
+  /** Temperatura mínima del suelo (el hormiguero no se hiela). */
+  soilTempMin: number;
+  /** Días que tarda el suelo en alcanzar la temperatura estacional (inercia). */
+  soilLagDays: number;
+  /** Probabilidad de lluvia por estación [primavera, verano, otoño, invierno]. */
+  rainChance: number[];
+  /** Duración de un episodio de tiempo (ticks). */
+  weatherMinTicks: number;
+  weatherMaxTicks: number;
+  /** Cuánto acelera la lluvia (intensidad 1) la evaporación de feromonas. */
+  rainWash: number;
+  /** Las obreras no salen con lluvia ≥ esto ni con menos de `coldForageLimit` °C. */
+  rainForageLimit: number;
+  coldForageLimit: number;
+  /** Luz mínima para que salgan las exploradoras. */
+  scoutMinLight: number;
+  /** Lluvia a partir de la cual estar fuera daña (tormenta), y temperatura de helada. */
+  stormRain: number;
+  freezeTemp: number;
+  /** Salud perdida por tick a la intemperie (tormenta, helada o en un charco). */
+  exposureDamage: number;
+  /** Estanques (agua permanente) y hondonadas que se encharcan con la lluvia. */
+  pondCount: number;
+  lowlandCount: number;
+  /** Subida del nivel de los charcos por tick con lluvia 1, y bajada por tick. */
+  puddleRise: number;
+  puddleDrain: number;
+  /** Vegetación: número de plantas, producción base por tick y planta, tope de comida a su alrededor. */
+  plantCount: number;
+  plantRate: number;
+  plantMaxFood: number;
+  plantRadius: number;
+
   statsMaxSamples: number;
   statsSampleInterval: number;
 }
@@ -136,7 +176,6 @@ export const DEFAULT_CONFIG: SimConfig = {
   rockCount: 14,
   initialFoodPatches: 6,
   maxWorldFood: 1400,
-  foodSpawnInterval: 600,
 
   pheromones: {
     home: { evaporation: 0.0012, diffusion: 0.04, max: 6 },
@@ -181,6 +220,32 @@ export const DEFAULT_CONFIG: SimConfig = {
   corpseDecayTicks: 1800 * 6,
   restChamberBonus: 3,
   corpseContaminationDamage: 0.0003,
+
+  daysPerSeason: 10,
+  startYearFraction: 0.1,
+  tempMean: 15,
+  tempSeasonAmp: 11,
+  tempDailyAmp: 5,
+  soilTempMin: 5,
+  soilLagDays: 3,
+  rainChance: [0.3, 0.15, 0.35, 0.25],
+  weatherMinTicks: 300,
+  weatherMaxTicks: 1200,
+  rainWash: 6,
+  rainForageLimit: 0.25,
+  coldForageLimit: 6,
+  scoutMinLight: 0.15,
+  stormRain: 0.75,
+  freezeTemp: 0,
+  exposureDamage: 0.0015,
+  pondCount: 3,
+  lowlandCount: 5,
+  puddleRise: 0.001,
+  puddleDrain: 0.0004,
+  plantCount: 18,
+  plantRate: 0.03,
+  plantMaxFood: 40,
+  plantRadius: 3,
 
   statsMaxSamples: 600,
   statsSampleInterval: 30,

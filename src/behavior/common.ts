@@ -3,7 +3,7 @@ import type { CasteProfile } from '../entities/castes.ts';
 import { eatFromColony } from '../entities/metabolism.ts';
 import { responseProbability } from '../entities/reproduction.ts';
 import type { SimState } from '../sim/SimState.ts';
-import { chamberHere, inNest, travel } from './nestNav.ts';
+import { chamberHere, inNest, loiterIn, travel } from './nestNav.ts';
 import type { StateDef } from './StateMachine.ts';
 
 export { navigateHome } from './nestNav.ts';
@@ -22,7 +22,39 @@ export const RESTED = 0.9;
 export const COMMON_STATES = {
   rest: 'rest',
   goHomeToEat: 'goHomeToEat',
+  shelter: 'shelter',
 } as const;
+
+/**
+ * Resguardarse (lluvia, frío, noche para las exploradoras): vuelve al nido,
+ * baja a una cámara de descanso (o al almacén si aún no hay) y espera allí.
+ * Termina cuando `canLeave` lo permite, con el estado que devuelva `resume`.
+ */
+export function makeShelterState(
+  profile: CasteProfile,
+  canLeave: (ant: Ant, s: SimState) => boolean,
+  resume: (ant: Ant, s: SimState) => string,
+): StateDef<Ant, SimState> {
+  return {
+    id: COMMON_STATES.shelter,
+    enter(ant) {
+      ant.target = null;
+    },
+    update(ant, s) {
+      const interrupt = needsInterrupt(ant, s);
+      if (interrupt) return interrupt;
+      if (canLeave(ant, s)) return resume(ant, s);
+      const kind = s.underground.completeChambers('rest').length > 0 ? 'rest' : 'storage';
+      if (ant.layer === 'surface' || !chamberHere(ant, s, kind)) {
+        travel(ant, s, { to: 'chamber', kind }, profile.speed);
+      } else {
+        observeStores(ant, s);
+        loiterIn(ant, s, kind, profile.speed);
+      }
+      return null;
+    },
+  };
+}
 
 /** Interrupciones por necesidades fisiológicas, comunes a varios estados. */
 export function needsInterrupt(ant: Ant, s: SimState): string | null {

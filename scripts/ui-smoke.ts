@@ -62,6 +62,11 @@ try {
   const casteRows = await page.locator('.card:has(.card-title:text-is("Distribución por castas")) .bar-row').count();
   check(casteRows === 4, `cuatro castas en la distribución (${casteRows})`);
 
+  const weather = await page.textContent('.weather');
+  check(/(Primavera|Verano|Otoño|Invierno) \d+ · .* °C \(nido -?\d+ °C\)/.test(weather ?? ''), `reloj con estación, tiempo y temperatura (${weather})`);
+  const climateCard = await page.locator('.card:has(.card-title:text-is("Historia · clima")) canvas').count();
+  check(climateCard === 1, 'gráfica de clima');
+
   const nestCard = await page.textContent('.card.nest');
   check(/Almacenes[\s\S]*Residuos/.test(nestCard ?? ''), 'panel del hormiguero con las cámaras');
 
@@ -80,15 +85,22 @@ try {
         const scale = Math.min(r.width / g.width, r.height / g.height) * k;
         const ox = (r.width - g.width * scale) / 2;
         const oy = (r.height - g.height * scale) / 2;
+        if (!ant) return null;
         return { x: r.left + ox + ant.x * scale, y: r.top + oy + ant.y * scale };
       },
       [layer, caste] as const,
     );
+    if (!target) return null;
     await page.mouse.click(target.x, target.y);
     return page.textContent('.inspector-body');
   };
   const surfaceInspect = await clickAnt('surface');
-  check(surfaceInspect?.includes('Superficie') ?? false, 'el inspector muestra una hormiga de superficie');
+  if (surfaceInspect === null) {
+    // Con lluvia o frío puede no haber nadie fuera: es comportamiento real, no un fallo.
+    console.log('· sin hormigas en superficie ahora mismo (clima): se omite el clic en superficie');
+  } else {
+    check(surfaceInspect.includes('Superficie'), 'el inspector muestra una hormiga de superficie');
+  }
 
   await page.click('.view-tabs .tab:nth-child(2)');
   check((await page.evaluate(() => (window as any).__anthill.currentView)) === 'underground', 'pestaña Subterráneo');

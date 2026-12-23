@@ -5,6 +5,7 @@ import type { Brood, BroodDeathCause, BroodStage } from '../entities/Brood.ts';
 import type { Caste } from '../entities/castes.ts';
 import type { Colony } from '../entities/Colony.ts';
 import type { Corpse } from '../entities/Corpse.ts';
+import type { Environment, Season, Weather } from '../ecosystem/climate.ts';
 import type { ChamberKind, Underground } from '../ecosystem/Underground.ts';
 import type { PheromoneMap } from '../ecosystem/PheromoneField.ts';
 import type { World } from '../ecosystem/World.ts';
@@ -29,6 +30,12 @@ export interface SimEvents {
   'nest:dug': { antId: number; cell: number };
   'nest:chamberComplete': { chamberId: number; kind: ChamberKind };
   'corpse:removed': { corpseId: number; antId: number };
+  'env:season': { season: Season };
+  'env:weather': { weather: Weather; rain: number };
+  /** Cambió la extensión de los charcos (celdas encharcadas ahora). */
+  'env:flood': { cells: number };
+  /** Una planta produjo alimento. */
+  'plant:produced': { plantId: number; amount: number };
 }
 
 /**
@@ -66,6 +73,8 @@ export interface SimState {
   readonly colony: Colony;
   readonly stats: StatsRecorder;
   readonly underground: Underground;
+  /** Reloj y clima (lo actualiza EnvironmentSystem al principio de cada tick). */
+  readonly environment: Environment;
   ants: Ant[];
   brood: Brood[];
   corpses: Corpse[];

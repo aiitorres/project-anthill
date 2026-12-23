@@ -45,7 +45,7 @@ export class PheromoneField {
     }
   }
 
-  /** @param blocked celdas que no reciben ni ceden feromona (rocas). */
+  /** @param blocked celdas (≠ 0) que no reciben ni ceden feromona (rocas, agua). */
   diffuse(blocked?: Uint8Array): void {
     const rate = this.params.diffusion;
     if (rate <= 0) return;
@@ -55,7 +55,7 @@ export class PheromoneField {
       for (let x = 0; x < w; x++) {
         const i = y * w + x;
         const v = src[i]!;
-        if (blocked && blocked[i] === 1) {
+        if (blocked && blocked[i]) {
           dst[i] = 0;
           continue;
         }
@@ -79,6 +79,11 @@ export class PheromoneField {
 
   clear(): void {
     this.data.fill(0);
+  }
+
+  /** Borra la feromona de las celdas marcadas (p. ej., encharcadas). */
+  clearWhere(mask: Uint8Array): void {
+    for (let i = 0; i < this.data.length; i++) if (mask[i]) this.data[i] = 0;
   }
 }
 

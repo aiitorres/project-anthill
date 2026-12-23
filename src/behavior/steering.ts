@@ -57,13 +57,14 @@ export const DETOUR_TICKS = 40;
 const PROBE_OFFSETS = [0.45, 0.9, 1.35, 1.8, 2.3, 2.8];
 
 /**
- * Avanza en la dirección actual. Si choca con roca o borde, sondea
+ * Avanza en la dirección actual (a `baseSpeed × ant.speedMul`). Si choca con roca o borde, sondea
  * direcciones alternativas empezando por su lado preferido (seguimiento de
  * pared) y activa un rodeo temporal (`ant.detourTicks`).
  * @returns true si se movió.
  */
-export function moveForward(ant: Ant, world: Terrain, speed: number, rng: Rng): boolean {
+export function moveForward(ant: Ant, world: Terrain, baseSpeed: number, rng: Rng): boolean {
   if (ant.detourTicks > 0) ant.detourTicks--;
+  const speed = baseSpeed * ant.speedMul;
   if (tryStep(ant, world, ant.heading, speed)) return true;
 
   const side = ant.id % 2 === 0 ? 1 : -1;

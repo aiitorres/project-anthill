@@ -65,7 +65,9 @@ export class UndergroundRenderer {
     const { ctx, sim } = this;
     const ug = sim.underground;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = UNDERGROUND_COLORS.sky;
+    // El cielo sobre el corte sigue la luz del día (noche → día).
+    const l = sim.environment.light;
+    ctx.fillStyle = `rgb(${Math.round(11 + 16 * l)},${Math.round(14 + 26 * l)},${Math.round(18 + 38 * l)})`;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(this.scale, 0, 0, this.scale, this.offsetX, this.offsetY);
 
