@@ -3,7 +3,6 @@
 [![CI](https://github.com/aiitorres/project-anthill/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aiitorres/project-anthill/actions/workflows/ci.yml)
 ![Node](https://img.shields.io/badge/node-%E2%89%A5%2023.6-5fa04e?logo=nodedotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
-![Dependencias](https://img.shields.io/badge/dependencias-0-9cbf5f)
 ![Web Worker](https://img.shields.io/badge/simulaci%C3%B3n-Web%20Worker-6b4a2b)
 
 Simulación autónoma de una colonia de hormigas. Cada hormiga decide por sí misma
