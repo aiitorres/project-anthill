@@ -295,7 +295,7 @@ describe('Asignación de casta (umbrales de respuesta)', () => {
 
   it('sin déficit, todas son obreras', () => {
     const rng = new Rng(5);
-    const satisfied = { ...base, nurses: 20 };
+    const satisfied = { ...base, nurses: 20, soldiers: 20 };
     for (let i = 0; i < 100; i++) assert.equal(allocateCaste(satisfied, cfg, rng), 'worker');
   });
 });
@@ -305,11 +305,7 @@ describe('Dinámica de población', () => {
     const sim = new Simulation({ ...FAST_LIFE, seed: 4 });
     let spawned = 0;
     sim.events.on('food:spawned', (e) => (spawned += e.amount));
-    const total = () =>
-      sim.world.totalFood() +
-      sim.colony.foodStored +
-      sim.colony.foodConsumedTotal() +
-      sim.ants.reduce((s, a) => s + a.carrying, 0);
+    const total = () => sim.foodLedger(); // todas las colonias
     const start = total();
     sim.step(12000);
     assert.ok(sim.colony.eggsLaid > 0 && sim.colony.careFed.brood > 0 && sim.colony.births > 0);

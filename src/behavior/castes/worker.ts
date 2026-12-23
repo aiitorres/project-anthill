@@ -19,6 +19,7 @@ import {
 } from '../common.ts';
 import { chamberHere, inNest, loiterIn, travel, type Dest } from '../nestNav.ts';
 import { StateMachine, type StateDef } from '../StateMachine.ts';
+import { layAlarm, makeFleeState, senseDanger } from '../threat.ts';
 import { layTrail, moveForward, steerByField, steerToward, turnAround, wander } from '../steering.ts';
 
 /**
@@ -32,6 +33,8 @@ import { layTrail, moveForward, steerByField, steerToward, turnAround, wander } 
  *                         │ hay cadáveres en el nido ──► undertake → haulCorpse
  *  Interrupciones: rest (energía) y goHomeToEat (hambre).
  *  Lluvia o frío (`canForage`): no sale; si está fuera, shelter → idle.
+ *  Depredador a la vista o alarma (`senseDanger`): flee, dejando rastro de
+ *  alarma hacia el nido; después retoma lo que hacía.
  *
  * - explore: (en superficie) deambula siguiendo el rastro de COMIDA; deja rastro de NIDO.
  * - return:  con carga, vuelve al nido; deja rastro de COMIDA.
@@ -55,6 +58,7 @@ export const WORKER_STATES = {
   goHomeToEat: 'goHomeToEat',
   rest: 'rest',
   shelter: 'shelter',
+  flee: 'flee',
 } as const;
 
 export const STATE_LABELS: Record<string, string> = {
@@ -121,6 +125,7 @@ const explore: StateDef<Ant, SimState> = {
     const interrupt = needsInterrupt(ant, s);
     if (interrupt) return interrupt;
     if (!weatherOk) return WORKER_STATES.shelter;
+    if ((ant.stateTicks + ant.id) % 3 === 0 && senseDanger(ant, s)) return WORKER_STATES.flee;
 
     if (s.world.isInNest(ant.x, ant.y)) {
       ant.trailBudget = 1;
@@ -150,6 +155,7 @@ const collect: StateDef<Ant, SimState> = {
     const interrupt = needsInterrupt(ant, s);
     if (interrupt) return interrupt;
     if (!canForage(s.environment, s.config)) return WORKER_STATES.shelter;
+    if ((ant.stateTicks + ant.id) % 3 === 0 && senseDanger(ant, s)) return WORKER_STATES.flee;
     const t = ant.target;
     if (!t || s.world.foodAt(t.x, t.y) <= 0 || ant.stateTicks > COLLECT_TIMEOUT) {
       return WORKER_STATES.explore;
@@ -174,8 +180,10 @@ const returnHome: StateDef<Ant, SimState> = {
     if (ant.hunger >= 1) s.colony.recordFieldMeal(eatFromCarried(ant, s.config.mealSize));
     if (ant.carrying <= 0) return WORKER_STATES.explore; // se comió su carga
     if (inNest(ant, s)) return WORKER_STATES.store;
+    if ((ant.stateTicks + ant.id) % 3 === 0 && senseDanger(ant, s)) return WORKER_STATES.flee;
     navigateHome(ant, s, profile.speed);
     layTrail(ant, s.pheromones.food, s.config.pheromoneDeposit, s.config.trailBudgetDecay);
+    layAlarm(ant, s); // si viene huyendo, prolonga la alarma hasta el nido
     return null;
   },
   exit(ant) {
@@ -412,6 +420,9 @@ const shelter = makeShelterState(
   (ant, s) => (canForage(s.environment, s.config) ? WORKER_STATES.explore : WORKER_STATES.idle),
 );
 
+/** Huye y después retoma: con carga, vuelve al nido; sin ella, explora. */
+const flee = makeFleeState(profile, (ant) => (ant.carrying > 0 ? WORKER_STATES.return : WORKER_STATES.explore));
+
 export const workerBehavior = new StateMachine<Ant, SimState>([
   explore,
   collect,
@@ -425,4 +436,5 @@ export const workerBehavior = new StateMachine<Ant, SimState>([
   goHomeToEat,
   rest,
   shelter,
+  flee,
 ]);

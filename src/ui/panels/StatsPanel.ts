@@ -20,6 +20,8 @@ export class StatsPanel {
   private popChart: LineChart;
   private foodChart: LineChart;
   private climateChart: LineChart;
+  private conflictChart: LineChart;
+  private attackLog: HTMLElement;
 
   constructor() {
     const metric = (key: string, label: string, sub = '') =>
@@ -38,6 +40,9 @@ export class StatsPanel {
     this.foodChart = new LineChart(foodCanvas);
     const climateCanvas = h('canvas', { class: 'chart' });
     this.climateChart = new LineChart(climateCanvas);
+    const conflictCanvas = h('canvas', { class: 'chart' });
+    this.conflictChart = new LineChart(conflictCanvas);
+    this.attackLog = h('ul', { class: 'attack-log' });
 
     this.root = h('aside', { class: 'sidebar' }, [
       card('Colonia', [
@@ -47,6 +52,15 @@ export class StatsPanel {
           metric('births', 'Nacimientos', ' '),
           metric('deaths', 'Mortalidad', ' '),
         ]),
+      ]),
+      card('Amenazas', [
+        h('div', { class: 'metric-grid' }, [
+          metric('threat', 'Amenaza', ' '),
+          metric('soldiers', 'Soldados', ' '),
+          metric('predators', 'Arañas', ' '),
+          metric('rivals', 'Colonia rival', ' '),
+        ]),
+        this.attackLog,
       ]),
       this.queen.root,
       this.nest.root,
@@ -76,6 +90,15 @@ export class StatsPanel {
           ['Lluvia (×10)', '#5aa9e6'],
         ]),
       ]),
+      card('Historia · conflicto', [
+        conflictCanvas,
+        legend([
+          ['Propias', '#d8cfbf'],
+          ['Rivales', '#e06c75'],
+          ['Soldados', '#e5c07b'],
+          ['Muertes violentas', '#ff5555'],
+        ]),
+      ]),
     ]);
   }
 
@@ -92,7 +115,32 @@ export class StatsPanel {
     this.els.birthsSub!.textContent = `${fmt(c.eggsLaid)} huevos puestos`;
     this.els.deaths!.textContent = fmt(c.totalDeaths());
     this.els.deathsSub!.textContent =
-      `hambre ${c.deaths.starvation} · vejez ${c.deaths.old_age} · intemperie ${c.deaths.exposure} · cría ${c.totalBroodDeaths()}`;
+      `hambre ${c.deaths.starvation} · vejez ${c.deaths.old_age} · intemperie ${c.deaths.exposure} · ` +
+      `depredación ${c.deaths.predation} · combate ${c.deaths.combat} · cría ${c.totalBroodDeaths()}`;
+
+    const soldiers = sim.ants.filter((a) => a.caste === 'soldier');
+    const max = sim.config.threatMax;
+    this.els.threat!.textContent = `${fmt((c.threat / max) * 100, 0)} %`;
+    this.els.threatSub!.textContent = c.threat > 0.5 ? 'colonia en alerta' : c.threat > 0.05 ? 'tensión' : 'calma';
+    this.els.soldiers!.textContent = fmt(soldiers.length);
+    const fighting = soldiers.filter((a) => a.state === 'attack' || a.state === 'respond').length;
+    this.els.soldiersSub!.textContent = `${fighting} en acción · ${sim.ants.filter((a) => a.state === 'flee').length} huyendo`;
+    this.els.predators!.textContent = fmt(sim.predators.length);
+    this.els.predatorsSub!.textContent = `${c.predatorsKilled} abatidas`;
+    const r = sim.rivals[0];
+    if (r) {
+      this.els.rivals!.textContent = r.extinctAtTick === null ? fmt(r.ants.length) : 'extinta';
+      this.els.rivalsSub!.textContent = `${fmt(r.food, 0)} u. · ${c.enemiesKilled} abatidas por nosotras`;
+    } else {
+      this.els.rivals!.textContent = '—';
+      this.els.rivalsSub!.textContent = 'sin rivales';
+    }
+    this.attackLog.replaceChildren(
+      ...sim.threatLog
+        .slice(-5)
+        .reverse()
+        .map((e) => h('li', {}, [h('span', { class: 'muted', text: `d${fmt(e.tick / sim.config.ticksPerDay, 1)} ` }), e.text])),
+    );
 
     this.queen.update(sim);
     this.nest.update(sim);
@@ -142,6 +190,12 @@ export class StatsPanel {
     this.foodChart.draw([
       { label: 'Reservas', color: '#e0a84a', values: sim.stats.series('foodStored') },
       { label: 'Mundo', color: '#7ccf8a', values: sim.stats.series('worldFood') },
+    ]);
+    this.conflictChart.draw([
+      { label: 'Propias', color: '#d8cfbf', values: sim.stats.series('population') },
+      { label: 'Rivales', color: '#e06c75', values: sim.stats.series('rivalPopulation') },
+      { label: 'Soldados', color: '#e5c07b', values: sim.stats.series('soldiers') },
+      { label: 'Muertes violentas', color: '#ff5555', values: sim.stats.series('violentDeaths') },
     ]);
     this.climateChart.draw([
       { label: 'Aire', color: '#e07a5f', values: sim.stats.series('airTemp') },

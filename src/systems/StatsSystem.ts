@@ -40,6 +40,12 @@ export function takeSample(s: SimState): StatSample {
     rain: s.environment.rain,
     light: s.environment.light,
     flooded: s.world.floodedCells(),
+    predators: s.predators.length,
+    threat: s.colony.threat,
+    soldiers: castes.soldier ?? 0,
+    rivalPopulation: s.rivals.reduce((n, r) => n + r.ants.length, 0),
+    rivalFood: s.rivals.reduce((n, r) => n + r.food, 0),
+    violentDeaths: s.colony.deaths.predation + s.colony.deaths.combat,
   };
 }
 

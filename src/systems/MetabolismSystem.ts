@@ -1,5 +1,6 @@
 import { getCasteProfile } from '../entities/castes.ts';
 import { metabolicFactor } from '../ecosystem/climate.ts';
+import { forEachAnt } from '../sim/colonies.ts';
 import type { SimState, System } from '../sim/SimState.ts';
 
 /**
@@ -16,8 +17,7 @@ export class MetabolismSystem implements System {
     const { starvationDamage, healthRegen } = s.config;
     const fSurface = metabolicFactor(s.environment.airTemp);
     const fUnder = metabolicFactor(s.environment.soilTemp);
-    for (const ant of s.ants) {
-      if (!ant.alive) continue;
+    forEachAnt(s, (ant) => {
       const p = getCasteProfile(ant.caste);
       const f = ant.layer === 'surface' ? fSurface : fUnder;
       // Edad fisiológica: con frío (letargo) también envejecen más despacio.
@@ -30,7 +30,8 @@ export class MetabolismSystem implements System {
         ant.harmedBy = 'starvation';
       }
       // Una hormiga con salud agotada ya está muerta: la regeneración no la revive.
-      else if (ant.hunger < 0.5 && ant.health > 0) ant.health = Math.min(1, ant.health + healthRegen);
-    }
+      // En pleno combate tampoco se regenera (si no, anularía el daño de los golpes débiles).
+      else if (ant.hunger < 0.5 && ant.health > 0 && ant.foe === null) ant.health = Math.min(1, ant.health + healthRegen);
+    });
   }
 }

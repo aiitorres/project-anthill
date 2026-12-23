@@ -20,6 +20,11 @@ rastros y encharca las zonas bajas, y temperaturas que aceleran o aletargan a la
 hormigas. La comida la producen las plantas según la estación, la luz y el agua.
 En invierno la colonia deja de forrajear y de criar, y vive de lo que almacenó.
 
+Hay peligros: arañas que cazan en superficie y una colonia rival que compite por
+la comida y defiende su territorio. Quien es atacada deja feromona de alarma; las
+obreras huyen y las soldados acuden y combaten. Cuanto más amenazada se siente la
+colonia, más soldados cría.
+
 ## Requisitos
 - Node.js ≥ 23.6 (desarrollado con Node 26). **Sin dependencias**: no hace falta `npm install`.
 

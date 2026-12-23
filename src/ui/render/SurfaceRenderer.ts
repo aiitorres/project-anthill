@@ -1,18 +1,24 @@
 import type { Ant } from '../../entities/Ant.ts';
 import { POND_CELL } from '../../ecosystem/World.ts';
+import { findAnyAnt } from '../../sim/colonies.ts';
 import type { Simulation } from '../../sim/Simulation.ts';
 import { CASTE_COLORS, COLORS, stateColor, UNDERGROUND_COLORS } from '../theme.ts';
 
 export interface OverlayOptions {
   homeTrail: boolean;
   foodTrail: boolean;
+  /** Feromona de alarma de todas las colonias (Fase 5). */
+  alarm: boolean;
+  /** Territorio rival: su rastro de nido (Fase 5). */
+  territory: boolean;
 }
 
 /**
  * Dibuja la vista de superficie en un canvas.
  * Capas: terreno con estanques (cacheado) → charcos + alimento + feromonas
  * (ImageData por frame) → plantas → noche (tinte según la luz) → montículo y
- * nido → cadáveres → hormigas en superficie → lluvia → selección.
+ * nido → nidos rivales → cadáveres → hormigas (propias y rivales) →
+ * depredadores → combates → lluvia → selección.
  * Lo que está bajo tierra se ve en UndergroundRenderer. Solo LEE el estado de la simulación.
  */
 export class SurfaceRenderer {
@@ -25,7 +31,7 @@ export class SurfaceRenderer {
   private scale = 1;
   private offsetX = 0;
   private offsetY = 0;
-  overlay: OverlayOptions = { homeTrail: true, foodTrail: true };
+  overlay: OverlayOptions = { homeTrail: true, foodTrail: true, alarm: true, territory: true };
 
   constructor(canvas: HTMLCanvasElement, sim: Simulation) {
     this.canvas = canvas;
@@ -81,12 +87,16 @@ export class SurfaceRenderer {
 
     this.drawMound();
     this.drawNest();
+    this.drawRivalNests();
     this.drawCorpses();
     this.drawAnts();
+    this.drawRivalAnts();
     this.drawQueen();
+    this.drawPredators();
+    this.drawCombat();
     this.drawRain();
     if (selectedId !== null) {
-      const ant = sim.findAnt(selectedId);
+      const ant = findAnyAnt(sim, selectedId);
       if (ant && ant.layer === 'surface') this.drawSelection(ant);
     }
   }
@@ -142,6 +152,13 @@ export class SurfaceRenderer {
     const [cr, cg, cb] = COLORS.food;
     const [wr, wg, wb] = COLORS.flood;
     const flooded = world.floodedCells() > 0 ? world.flooded : null;
+    const [ar, ag, ab] = COLORS.alarm;
+    const [tr, tg, tb] = COLORS.rivalTerritory;
+    const alarms = this.overlay.alarm
+      ? [pheromones.alarm, ...this.sim.rivals.map((r) => r.pheromones.alarm)].filter((f) => f.isActive()).map((f) => f.data)
+      : [];
+    const territories = this.overlay.territory ? this.sim.rivals.map((r) => r.pheromones.home.data) : [];
+    const territoryMax = this.sim.config.pheromones.home.max * 0.3;
 
     for (let i = 0, o = 0; i < world.food.length; i++, o += 4) {
       if (flooded && flooded[i]) {
@@ -160,11 +177,29 @@ export class SurfaceRenderer {
         d[o + 3] = a * 255;
         continue;
       }
+      if (alarms.length > 0) {
+        let al = 0;
+        for (const f of alarms) al += f[i]!;
+        if (al > 0.03) {
+          d[o] = ar;
+          d[o + 1] = ag;
+          d[o + 2] = ab;
+          d[o + 3] = Math.min(1, Math.sqrt(al / 1.5)) * 200;
+          continue;
+        }
+      }
       const ph = showHome ? Math.min(1, home[i]! / homeMax) : 0;
       const pf = showFood ? Math.min(1, food[i]! / foodMax) : 0;
       const a = Math.max(ph, pf);
       if (a < 0.01) {
-        d[o + 3] = 0;
+        let terr = 0;
+        for (const t of territories) terr += t[i]!;
+        if (terr > 0.02) {
+          d[o] = tr;
+          d[o + 1] = tg;
+          d[o + 2] = tb;
+          d[o + 3] = Math.min(1, Math.sqrt(terr / territoryMax)) * 70;
+        } else d[o + 3] = 0;
         continue;
       }
       const t = pf / (ph + pf);
@@ -292,6 +327,122 @@ export class SurfaceRenderer {
     ctx.moveTo(q.x - cx, q.y - cy);
     ctx.lineTo(q.x + cx, q.y + cy);
     ctx.stroke();
+  }
+
+  /** Nidos rivales: anillo rojo con su entrada. */
+  private drawRivalNests(): void {
+    const { ctx } = this;
+    for (const r of this.sim.rivals) {
+      const n = r.nest;
+      const alive = r.extinctAtTick === null;
+      ctx.fillStyle = alive ? 'rgba(224,108,117,0.18)' : 'rgba(120,120,120,0.15)';
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.radius * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = alive ? COLORS.rival : '#6b6f78';
+      ctx.lineWidth = 0.25;
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#05070a';
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.radius * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /** Hormigas rivales: rojas; las soldados, más gruesas y brillantes. */
+  private drawRivalAnts(): void {
+    const { ctx } = this;
+    ctx.lineCap = 'round';
+    for (const soldier of [false, true]) {
+      ctx.strokeStyle = soldier ? COLORS.rivalSoldier : COLORS.rival;
+      ctx.lineWidth = soldier ? 0.8 : 0.5;
+      ctx.beginPath();
+      for (const r of this.sim.rivals) {
+        for (const a of r.ants) {
+          if ((a.caste === 'soldier') !== soldier) continue;
+          const len = soldier ? 0.65 : 0.5;
+          const cx = Math.cos(a.heading) * len;
+          const cy = Math.sin(a.heading) * len;
+          ctx.moveTo(a.x - cx, a.y - cy);
+          ctx.lineTo(a.x + cx, a.y + cy);
+        }
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = `rgb(${COLORS.food.join(',')})`;
+    ctx.beginPath();
+    for (const r of this.sim.rivals) {
+      for (const a of r.ants) {
+        if (a.carrying <= 0) continue;
+        const hx = a.x + Math.cos(a.heading) * 0.7;
+        const hy = a.y + Math.sin(a.heading) * 0.7;
+        ctx.moveTo(hx + 0.3, hy);
+        ctx.arc(hx, hy, 0.3, 0, Math.PI * 2);
+      }
+    }
+    ctx.fill();
+  }
+
+  /** Depredadores: araña (cuerpo y ocho patas) con su salud; contorno rojo si caza. */
+  private drawPredators(): void {
+    const { ctx } = this;
+    for (const p of this.sim.predators) {
+      const t = this.sim.tick * 0.25 + p.id;
+      ctx.strokeStyle = COLORS.predatorLegs;
+      ctx.lineWidth = 0.3;
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const side = k < 4 ? -1 : 1;
+        const base = p.heading + side * (0.6 + (k % 4) * 0.45);
+        const wiggle = Math.sin(t + k) * 0.15;
+        const kx = p.x + Math.cos(base + wiggle) * 1.4;
+        const ky = p.y + Math.sin(base + wiggle) * 1.4;
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(kx, ky);
+        ctx.lineTo(kx + Math.cos(base + side * 0.6) * 1.0, ky + Math.sin(base + side * 0.6) * 1.0);
+      }
+      ctx.stroke();
+      ctx.fillStyle = COLORS.predator;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, 1.1, 0.85, p.heading, 0, Math.PI * 2);
+      ctx.fill();
+      if (p.state === 'hunt') {
+        ctx.strokeStyle = '#ff5555';
+        ctx.lineWidth = 0.15;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2.6, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // Barra de salud.
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(p.x - 1.2, p.y - 2.6, 2.4, 0.35);
+      ctx.fillStyle = p.health > 0.5 ? '#7ccf8a' : p.health > 0.25 ? '#e0a84a' : '#e06c75';
+      ctx.fillRect(p.x - 1.2, p.y - 2.6, 2.4 * Math.max(0, p.health), 0.35);
+    }
+  }
+
+  /** Destellos en los combates trabados. */
+  private drawCombat(): void {
+    const { ctx, sim } = this;
+    ctx.fillStyle = COLORS.spark;
+    ctx.beginPath();
+    const spark = (x: number, y: number) => {
+      const r = 0.25 + ((sim.tick + Math.floor(x * 7)) % 4) * 0.08;
+      ctx.moveTo(x + r, y);
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+    };
+    const each = (a: Ant) => {
+      if (!a.foe || a.layer !== 'surface') return;
+      const f = a.foe.kind === 'predator' ? sim.findPredator(a.foe.id) : findAnyAnt(sim, a.foe.id);
+      if (!f) return;
+      if (Math.hypot(f.x - a.x, f.y - a.y) > sim.config.engageRange * 1.3) return;
+      spark((a.x + f.x) / 2, (a.y + f.y) / 2);
+    };
+    for (const a of sim.ants) each(a);
+    for (const r of sim.rivals) for (const a of r.ants) each(a);
+    ctx.fill();
   }
 
   private drawAnts(): void {

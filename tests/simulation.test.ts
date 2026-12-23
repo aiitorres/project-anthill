@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Simulation } from '../src/sim/Simulation.ts';
 import { StatsRecorder, type StatSample } from '../src/stats/StatsRecorder.ts';
-import { controlledSim } from './helpers.ts';
+import { controlledSim, NO_THREATS, STABLE_CLIMATE } from './helpers.ts';
 
 describe('Metabolismo y mortalidad', () => {
   it('una obrera sin acceso a comida muere de hambre y se registra', () => {
@@ -56,7 +56,8 @@ describe('Simulación', () => {
   });
 
   it('el forrajeo emerge: la colonia acumula alimento del entorno', () => {
-    const sim = new Simulation({ seed: 2024 });
+    // Clima estable y sin amenazas: lo que se prueba aquí es el forrajeo.
+    const sim = new Simulation({ seed: 2024, ...STABLE_CLIMATE, ...NO_THREATS });
     const worldBefore = sim.world.totalFood();
     sim.step(6000);
     assert.ok(sim.colony.foodDelivered > 50, `entregado ${sim.colony.foodDelivered}`);
@@ -69,11 +70,7 @@ describe('Simulación', () => {
     const sim = new Simulation({ seed: 9 });
     let spawned = 0;
     sim.events.on('food:spawned', (e) => (spawned += e.amount));
-    const total = () =>
-      sim.world.totalFood() +
-      sim.colony.foodStored +
-      sim.colony.foodConsumedTotal() +
-      sim.ants.reduce((s, a) => s + a.carrying, 0);
+    const total = () => sim.foodLedger(); // todas las colonias
     const start = total();
     sim.step(5000);
     assert.ok(Math.abs(total() - start - spawned) < 1e-2, `${total()} vs ${start + spawned}`);
@@ -87,6 +84,7 @@ describe('StatsRecorder', () => {
     brood: 0, eggs: 0, larvae: 0, pupae: 0, eggsLaid: 0, broodDeaths: 0, queenAlive: 0,
     storageCapacity: 0, chambers: 0, dugCells: 0, corpses: 0, underground: 0,
     airTemp: 0, soilTemp: 0, rain: 0, light: 0, flooded: 0,
+    predators: 0, threat: 0, soldiers: 0, rivalPopulation: 0, rivalFood: 0, violentDeaths: 0,
   });
 
   it('compacta la historia al llenarse, conservando el principio', () => {

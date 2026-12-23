@@ -7,10 +7,12 @@ import type { SimState, System } from '../sim/SimState.ts';
 export function takeCensus(s: SimState): Census {
   let nurses = 0;
   let scouts = 0;
+  let soldiers = 0;
   for (const a of s.ants) {
     if (!a.alive) continue;
     if (a.caste === 'nurse') nurses++;
     else if (a.caste === 'scout') scouts++;
+    else if (a.caste === 'soldier') soldiers++;
   }
   let larvae = 0;
   for (const b of s.brood) if (b.alive && b.stage === 'larva') larvae++;
@@ -18,6 +20,8 @@ export function takeCensus(s: SimState): Census {
     adults: s.ants.length,
     nurses,
     scouts,
+    soldiers,
+    threat: s.colony.threat,
     larvae,
     queenAlive: s.colony.queenId !== null,
     foodStored: s.colony.foodStored,
@@ -96,6 +100,7 @@ export class BroodSystem implements System {
       census.adults++;
       if (caste === 'nurse') census.nurses++;
       else if (caste === 'scout') census.scouts++;
+      else if (caste === 'soldier') census.soldiers = (census.soldiers ?? 0) + 1;
       b.alive = false;
       removed = true;
       s.events.emit('brood:eclosed', { broodId: b.id, antId: ant.id, caste });

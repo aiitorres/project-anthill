@@ -2,6 +2,7 @@ import { STATE_LABELS } from '../../behavior/registry.ts';
 import { CASTE_LABELS } from '../../entities/castes.ts';
 import type { Ant, Target } from '../../entities/Ant.ts';
 import { CHAMBER_LABELS } from '../../ecosystem/Underground.ts';
+import { findAnyAnt, PLAYER_COLONY } from '../../sim/colonies.ts';
 import type { Simulation } from '../../sim/Simulation.ts';
 import { fmt, h } from '../dom.ts';
 import { stateColor } from '../theme.ts';
@@ -20,7 +21,7 @@ export class InspectorPanel {
   }
 
   update(sim: Simulation, selectedId: number | null): void {
-    const ant = selectedId !== null ? sim.findAnt(selectedId) : undefined;
+    const ant = selectedId !== null ? findAnyAnt(sim, selectedId) : undefined;
     if (!ant) {
       this.body.replaceChildren(
         h('p', {
@@ -38,6 +39,7 @@ export class InspectorPanel {
 
     this.body.replaceChildren(
       row('ID', `#${ant.id}`),
+      row('Colonia', ant.colonyId === PLAYER_COLONY ? 'Propia' : `Rival ${ant.colonyId - 1}`),
       row('Casta', CASTE_LABELS[ant.caste]),
       row(
         'Estado',
@@ -54,6 +56,7 @@ export class InspectorPanel {
       row('Carga', cargoLabel(ant)),
       row('Posición', `${fmt(ant.x, 1)}, ${fmt(ant.y, 1)}`),
       row('Objetivo', ant.target ? targetLabel(ant.target) : '—'),
+      row('Combate', foeLabel(sim, ant)),
     );
   }
 }
@@ -67,6 +70,8 @@ const TARGET_LABELS: Record<Target['kind'], string> = {
   dig: 'Celda a excavar',
   corpse: 'Cadáver',
   egg: 'Huevo',
+  enemy: 'Enemiga',
+  predator: 'Araña',
 };
 
 function chamberName(sim: Simulation, x: number, y: number): string {
@@ -87,4 +92,14 @@ function cargoLabel(ant: Ant): string {
 function targetLabel(t: Target): string {
   const who = t.id !== undefined && t.kind !== 'dig' ? `${TARGET_LABELS[t.kind]} #${t.id}` : TARGET_LABELS[t.kind];
   return `${who} (${fmt(t.x, 0)}, ${fmt(t.y, 0)})`;
+}
+
+function foeLabel(sim: Simulation, ant: Ant): string {
+  if (!ant.foe) return '—';
+  if (ant.foe.kind === 'predator') {
+    const p = sim.findPredator(ant.foe.id);
+    return p ? `Araña #${p.id} (salud ${Math.round(p.health * 100)} %)` : '—';
+  }
+  const f = findAnyAnt(sim, ant.foe.id);
+  return f ? `${CASTE_LABELS[f.caste]} #${f.id} (colonia ${f.colonyId})` : '—';
 }

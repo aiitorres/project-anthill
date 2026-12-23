@@ -1,6 +1,6 @@
 # PROJECT_STATUS
 
-_Última actualización: 2026-12-23 · Fase actual: **4 completada** · Próxima: **Fase 5** (pendiente de autorización)_
+_Última actualización: 2026-12-23 · Fase actual: **5 completada** · Próxima: **Fase 6** (pendiente de autorización)_
 
 ## Roadmap por fases
 
@@ -10,11 +10,72 @@ _Última actualización: 2026-12-23 · Fase actual: **4 completada** · Próxima
 | **2. Reina y ciclo de vida** | Reina (puesta según reservas), huevo → larva → pupa → adulta, nodrizas, exploradoras, asignación de castas según las necesidades de la colonia, nacimientos y estado de la reina en la UI | ✅ Completada |
 | **3. Hormiguero subterráneo** | Rejilla subterránea, excavación por obreras, túneles, cámara real, cámaras de cría, almacenes, cámaras de descanso, zona de residuos (cadáveres), vista subterránea | ✅ Completada |
 | **4. Ecosistema dinámico** | Ciclo día/noche, estaciones, clima (la lluvia borra feromonas; la temperatura afecta a la evaporación y la actividad), vegetación que produce alimento, agua | ✅ Completada |
-| **5. Amenazas** | Depredadores, soldados, feromona de alarma, evasión de amenazas, colonias rivales con territorio y combate | ⏭ Siguiente (no se empieza sin autorización) |
-| **6. UI y estadísticas avanzadas** | Zoom y desplazamiento, historial extendido, registro de eventos, guardar y cargar partida (serialización), exportar datos | Pendiente |
+| **5. Amenazas** | Depredadores, soldados, feromona de alarma, evasión de amenazas, colonias rivales con territorio y combate | ✅ Completada |
+| **6. UI y estadísticas avanzadas** | Zoom y desplazamiento, historial extendido, registro de eventos, guardar y cargar partida (serialización), exportar datos | ⏭ Siguiente (no se empieza sin autorización) |
 | **7. Escala y rendimiento** | Rejilla espacial, simulación en un Web Worker, presupuestos de rendimiento, comprobación de tipos en CI | Pendiente |
 
 ## ✅ Funcionalidades terminadas
+
+### Fase 5 · Amenazas
+
+**Pipeline**: `environment → nest → threats → behavior → combat → metabolism → brood → mortality → corpses → rivals → pheromones → vegetation → stats`.
+
+**Feromona de alarma** (`PheromoneKind 'alarm'`)
+- Un tercer campo por colonia, muy volátil (evaporación 0,012 por tick: dura segundos, no días).
+- La deja **quien recibe daño** (en el sitio) y **quien huye** (`alarmBudget`, decreciente): el rastro va de la amenaza hacia el nido, así que las soldados, al subir por el gradiente, llegan al peligro.
+- Obreras y exploradoras huyen al olerla por encima de `alarmFleeThreshold`; las soldados acuden.
+
+**Soldados** (`castes.ts`, `behavior/castes/soldier.ts`, `behavior/threat.ts`)
+- Perfil propio: lentas, sin carga, ataque 5× el de una obrera y coraza (reciben el 45 % del daño). Empiezan 4.
+- FSM `guard → respond → attack`: patrullan alrededor del nido (`soldierPatrolRadius`), siguen la alarma, persiguen y traban combate sin alejarse más de `soldierChaseRadius`. También comen, descansan y se resguardan del clima.
+- **Nacen según la amenaza**: `casteDemand` pide un `soldierFraction` (4 %) de los adultos, más un `soldierThreatFraction` (10 %) por unidad de amenaza percibida. `allocateCaste` usa un tercer sorteo con el mismo umbral de respuesta. En las partidas largas, la colonia mantiene un 12-15 % de soldados.
+- **Amenaza percibida** (`Colony.threat`): sube con cada golpe recibido (`threatGain`), con tope (`threatMax`), y decae con una vida media de 1,5 días.
+
+**Huida** (`makeFleeState`)
+- Obreras y exploradoras comprueban cada 3 ticks si ven un depredador (`threatSenseWorker`) o huelen alarma, y huyen: se alejan de la amenaza inclinándose hacia el nido, durante `fleeTicks`, y luego retoman lo que hacían.
+- Una no soldado trabada en combate con la salud por debajo de `fleeHealth` rompe el combate y huye.
+
+**Depredadores: arañas** (`entities/Predator.ts`, `systems/ThreatSystem.ts`)
+- Llegan por un borde cada `predatorCheckInterval` ticks con una probabilidad por estación (ninguna en invierno ni con lluvia), hasta `maxPredators`.
+- FSM `prowl → hunt → eat → leave`: merodean siguiendo el rastro de nido propio (van adonde hay hormigas), cazan a la presa de superficie más cercana, la **agarran** (la presa no se puede mover; se defiende) y, al matarla, **devoran el cadáver**.
+- Se marchan saciadas (`predatorAppetite`), malheridas (`predatorFleeHealth`), con lluvia o al cabo de `predatorMaxTicks`. No entran en los nidos ni bajo tierra.
+- Una araña abatida deja `predatorFood` (15) unidades de alimento, anunciadas con `food:spawned`.
+
+**Combate** (`systems/CombatSystem.ts`)
+- Dos hormigas de colonias distintas en contacto (`engageRange`) se traban si alguna es soldado o, entre obreras, con probabilidad `workerAggression`. Las trabadas no se mueven ni ejecutan su FSM (`BehaviorSystem`).
+- Daño por tick = `attack` del atacante × `armor` del que lo recibe (`predatorArmor` para la araña). Durante el combate no hay regeneración de salud.
+- Recibir daño deja alarma, sube la amenaza de la colonia y registra al atacante (`lastAttacker`).
+- Causas de muerte nuevas: `predation` y `combat`. `MortalitySystem` emite `combat:kill` con la colonia de la víctima y la del autor.
+
+**Colonias rivales** (`entities/RivalColony.ts`, `behavior/castes/rival.ts`, `systems/RivalSystem.ts`, `sim/colonies.ts`)
+- Una colonia rival (`rivalColonies`) con su nido de superficie a ≥ 60 celdas del propio (`placeRivalNest`), sus propias feromonas (su rastro de nido es su **territorio**), sus reservas y sus muertes.
+- Obreras rivales: `explore → collect → return → home`, con huida. Soldados rivales: la misma FSM de defensa que las propias. Comen de sus reservas en su nido y se resguardan del clima.
+- Crecen con lo que recolectan (`rivalBirthRate`, cada hormiga cuesta `rivalAntCost`; sin crecimiento en invierno), hasta `rivalMaxAnts`. Con el almacén lleno (`rivalStorageCap`) sus obreras no salen. Se extinguen sin hormigas ni reservas.
+- Es una colonia **simplificada**: sin reina, sin cría ni hormiguero subterráneo (ver limitaciones).
+- `s.ants` sigue siendo solo la colonia propia; las rivales viven en `s.rivals[i].ants`. `forEachAnt`, `findAnyAnt`, `inOwnNest`, `nestOf` y `pheromonesOf` reparten la lógica común por colonia. Metabolismo, clima, comportamiento, combate y mortalidad las procesan a todas.
+
+**Rendimiento**
+- `SpatialIndex` (`surfaceIndex`): rejilla de cubos reconstruida cada tick con todas las hormigas de superficie; la usan la percepción, el combate y la caza.
+- `PheromoneField` sabe si está vacío (`isActive`): evaporar y difundir se saltan los campos vacíos, y la evaporación se aplica compuesta cada `pheromoneDiffusionInterval` ticks. Las feromonas cuestan menos de la mitad que antes, aunque ahora hay 6 campos.
+
+**Interfaz**
+- Mapa: arañas animadas con barra de salud (contorno rojo cuando cazan), hormigas y nidos rivales en rojo, territorio rival, alarma en rosa y destellos en los combates. Interruptores "Alarma" y "Territorio rival".
+- Tarjeta **Amenazas**: nivel de amenaza, soldados (en acción y huyendo), arañas (y abatidas), colonia rival (población, reservas y bajas), y un **registro de ataques** (`Simulation.threatLog`).
+- Gráfica **Historia · conflicto**: población propia y rival, soldados y muertes violentas. La mortalidad desglosa depredación y combate.
+- Inspector: colonia de la hormiga (se pueden seleccionar rivales) y con quién combate.
+- `headless-run`: castas con soldados, muertes por causa (h/v/i/d/c), amenaza, arañas y rival.
+
+**Pruebas** (`tests/threats.test.ts`, 16 nuevas; 116 en total)
+- Volatilidad de la alarma; demanda y asignación de soldados según la amenaza.
+- Arañas: caza completa (mata, devora y se marcha), presa agarrada que rompe el combate y huye, obreras que huyen dejando alarma, soldados que abaten a una araña (el cuerpo queda como alimento), coraza, nada de ataques en el nido ni bajo tierra, sin llegadas en invierno.
+- Rivales: nido, feromonas y reservas propias; forrajeo y crecimiento sin tocar las feromonas propias; extinción; combate entre colonias (daño mutuo, amenaza, alarma); una soldado que defiende a una obrera y abate a la invasora.
+- Integración: conservación del alimento con rivales y depredadores (`sim.foodLedger()`) y determinismo.
+- `controlledSim` desactiva las amenazas por defecto (`NO_THREATS`); las pruebas de conservación anteriores usan `foodLedger()`.
+
+**Resultados**
+- Partida por defecto de 120 días (3 años): la población pasa de 84 a unas 160-175, la reina vive, 9 muertes por depredación y 6 en combate. La rival se mantiene en unas 70 adultas.
+- 6 semillas × 40 días: todas sobreviven (153-165 adultas, 19-23 soldados), de 0 a 16 muertes en combate, de 6 a 11 por depredación y de 7 a 16 arañas abatidas. Ninguna colonia se extingue.
+- Unos 1440 ticks/s.
 
 ### Fase 4 · Ecosistema dinámico
 
@@ -250,8 +311,6 @@ _Última actualización: 2026-12-23 · Fase actual: **4 completada** · Próxima
 - `node --run test`, `node --run check:ui`, `node --run sim` y `node --run build`.
 
 ## ⏳ Funcionalidades pendientes
-- Soldados (Fase 5): su perfil **no** está registrado y el código lanza un error si se intenta crearlos.
-- Depredadores, colonias rivales, defensa y evasión de amenazas (Fase 5).
 - Zoom y desplazamiento, guardar y cargar partida, registro de eventos (Fase 6).
 - Posibles ampliaciones fuera del roadmap actual: vuelos nupciales y reinas nuevas, polietismo por edad, varias entradas al hormiguero, remodelación o abandono de cámaras.
 
@@ -261,9 +320,9 @@ _Última actualización: 2026-12-23 · Fase actual: **4 completada** · Próxima
 | 1 | **No hay comprobación de tipos**: el entorno no tiene npm/tsc. Node elimina los tipos sin verificarlos. El `tsconfig.json` está listo para `tsc --noEmit` en cuanto haya npm. | Media |
 | 2 | **Navegación subterránea omnisciente**: bajo tierra las hormigas siguen campos BFS, como si conocieran el mapa del nido. No hay feromonas subterráneas, ni congestión (los túneles tienen 1 celda de ancho y las hormigas se cruzan sin chocar), y hay una sola entrada. | Baja |
 | 3 | Las reservas pueden **superar la capacidad en unas décimas**: `putBack` (sobrantes de las nodrizas, comida de las que mueren bajo tierra) no comprueba el límite, porque esa comida ya estaba dentro. Es intencionado para conservar la masa; la UI puede mostrar, por ejemplo, 222,6/222. | Baja |
-| 4 | **La comida apenas escasea**: las plantas y los parches iniciales mantienen unas 700-1100 unidades en el mundo, y la comida del suelo no se estropea. El forrajeo lo limita sobre todo la capacidad de los almacenes y, ahora, el clima, no la escasez. Una ampliación natural: que la comida del suelo se pudra o la coman otros animales (Fase 5). | Informativa |
+| 4 | **La comida apenas escasea**: las plantas y los parches iniciales mantienen unas 700-1100 unidades en el mundo, y la comida del suelo no se estropea. El forrajeo lo limita sobre todo la capacidad de los almacenes y, ahora, el clima, no la escasez. La Fase 5 añade competencia (la colonia rival recolecta en el mismo mundo), pero la comida sigue sin escasear. | Informativa |
 | 5 | **El espacio subterráneo es finito** (100×60): cuando no hay sitio para una cámara, no se planifica y no hay ningún aviso en la UI. Las cámaras no se remodelan ni se abandonan. | Baja |
-| 6 | Rendimiento: unos 1840 ticks/s en la partida por defecto de 2 años (unos 2350 en la Fase 3: el entorno, la inundación y la vegetación cuestan algo). `findAnt`, `findBrood` y `findCorpse`, y la búsqueda de objetivos de nodrizas y retiradoras, siguen siendo lineales. Se optimizará con índices en la Fase 7. | Baja |
+| 6 | Rendimiento: unos 1440 ticks/s en la partida por defecto (unos 1840 en la Fase 4: la percepción de amenazas, el índice espacial y una segunda colonia cuestan algo, aunque las feromonas se han abaratado). `findAnt`, `findBrood` y `findCorpse`, y la búsqueda de objetivos de nodrizas y retiradoras, siguen siendo lineales. Se optimizará con índices en la Fase 7. | Baja |
 | 7 | Sincronización: las hormigas creadas a la vez actúan en oleadas, y se nota en la primera ola de muertes por vejez. | Baja |
 | 8 | La reina come sola de las reservas si su hambre es crítica, aunque esté lejos del almacén. Es una simplificación que representa la trofalaxia con cualquier obrera. Y sigue el error 6 de la Fase 2: muere de hambre en aproximadamente un día sin comida. | Baja |
 | 9 | Los cadáveres de la superficie lejos del nido solo se descomponen. El montículo de tierra es un contador visual, sin efecto en el mundo. | Informativa |
@@ -273,21 +332,27 @@ _Última actualización: 2026-12-23 · Fase actual: **4 completada** · Próxima
 | 13 | La **edad es fisiológica**: avanza más despacio con frío. El inspector y la tarjeta de la reina muestran esa edad, que con frío va por detrás del calendario. | Informativa |
 | 14 | Una hormiga atrapada por la crecida nada en línea recta hacia la celda seca más cercana. Si hay roca justo en medio, puede quedarse quieta en el agua (y sufrir daño) hasta que el charco baje. No se ha visto en las pruebas. | Baja |
 | 15 | La noche solo afecta directamente a las exploradoras; a las obreras, a través de la temperatura (las noches frías las aletargan o las retienen). | Informativa |
+| 16 | **La colonia rival es simplificada**: sin reina, sin cría ni hormiguero (su nido es un punto de superficie), con un nacimiento por tasa y coste en alimento. Sus hormigas no envejecen de forma visible en partidas cortas. No hay guerra organizada: no asaltan el nido propio ni roban reservas; los choques son de frontera, entre forrajeras y patrullas. | Media |
+| 17 | Las arañas no distinguen el día de la noche, y solo hay un tipo de depredador. Se marchan con lluvia y el frío las ralentiza igual que a las hormigas, pero no se marchan por frío (en invierno simplemente no llegan). | Baja |
+| 18 | El combate es por pares (cada hormiga tiene un solo `foe`); varias soldados contra una araña suman su daño, pero la araña solo ataca a su presa. No hay heridas permanentes: la salud se regenera fuera del combate. | Baja |
+| 19 | La amenaza percibida es global para la colonia (no se sabe *dónde* fue el ataque, salvo por la alarma); por eso la colonia puede criar soldados aunque el ataque fuera lejos y breve. | Informativa |
+| 20 | `threatLog` (registro de ataques) vive en `Simulation`, no en `SimState`, y no se guarda con la partida (cuando exista guardar). | Baja |
 
 **Corregido en la Fase 3**: el error 2 de la Fase 2 (reservas que crecían sin límite) y el error 7 (la cría casi no se veía: ahora tiene su propia vista).
 
 **Corregido en la Fase 4**: una exploradora que descansaba bajo tierra a mitad de un aviso atravesaba la tierra al reanudarlo (error latente de la Fase 3; con prueba de regresión).
 
+**Corregido en la Fase 5**: la regeneración de salud anulaba los golpes débiles (obrera contra soldado); ahora no hay regeneración en pleno combate.
+
 No hay errores críticos abiertos.
 
-## ➡️ Próxima fase: Fase 5 · Amenazas (no se empieza sin autorización)
-1. **Feromona de alarma**: un tercer campo (`alarm`), de evaporación rápida, que deja quien detecta una amenaza o recibe daño. Atrae a las soldados y hace huir a las demás.
-2. **Soldados**: registrar su perfil y su FSM (patrullar, acudir a la alarma, combatir, volver), con su demanda en `casteDemand`/`allocateCaste`, que crecerá cuando haya amenazas recientes.
-3. **Depredadores** (por ejemplo, arañas o pájaros): una entidad nueva con su propio comportamiento (cazar hormigas en superficie, mejor de día) y un sistema que los genera según la estación. Las hormigas los evitan.
-4. **Combate**: daño, salud y muerte por ataque (nueva causa de muerte), con cadáveres que se retiran igual que ahora.
-5. **Colonias rivales**: una segunda colonia con su propio nido, feromonas propias y territorio. Disputa por las plantas y combate en las fronteras.
-6. **Interfaz**: amenazas en el mapa, alarma visible, soldados en la distribución por castas y registro de ataques.
-7. **Pruebas**: alarma (depósito, evaporación y respuesta), soldados que acuden y combaten, huida de las obreras, depredación, que una colonia sin defensa pierda más hormigas, y determinismo con dos colonias.
+## ➡️ Próxima fase: Fase 6 · UI y estadísticas avanzadas (no se empieza sin autorización)
+1. **Cámara**: zoom con la rueda y desplazamiento arrastrando, en las dos vistas, y seguir a la hormiga seleccionada.
+2. **Guardar y cargar partida**: serializar el estado completo (entidades planas, rejillas, RNG, colonias rivales, depredadores) a JSON comprimido en `localStorage` o un archivo, con una prueba de ida y vuelta (mismo `fingerprint` tras cargar y seguir).
+3. **Registro de eventos** general (nacimientos de reina, inundaciones, estaciones, ataques…) con filtros; `threatLog` pasa a formar parte de él.
+4. **Historial extendido**: más series, selector de rango y gráficas por casta.
+5. **Exportar datos**: CSV de las estadísticas y JSON del estado.
+6. **Pruebas**: serialización, cámara (conversión pantalla ↔ mundo) y nuevas comprobaciones de humo.
 
 ## 🏛 Decisiones arquitectónicas
 1. **Simulación sin DOM, UI de solo lectura.** Permite pruebas, ejecución headless y, en el futuro, un Web Worker.
@@ -315,3 +380,9 @@ No hay errores críticos abiertos.
 23. **El clima actúa por mecanismos fisiológicos, no por reglas especiales** (Fase 4). El frío escala el metabolismo, el envejecimiento, el desarrollo, la puesta y la velocidad. La supervivencia invernal emerge de eso y de las reservas, sin ningún "modo invierno" programado.
 24. **La comida solo la crean las plantas** (Fase 4), y se anuncia con `food:spawned` para la contabilidad de masa. La comida de una celda encharcada se conserva; no se pierde.
 25. **El agua reutiliza `obstacles`** (Fase 4): 1 = roca, 2 = estanque, y una máscara `flooded` para los charcos temporales. `isBlocked` los trata igual, así que todos los comportamientos los evitan sin cambiar su código. La feromona no se difunde por el agua.
+26. **La colonia propia sigue en `s.ants`; las rivales, en `s.rivals[i].ants`** (Fase 5). Todo el código anterior (nodrizas, reina, panel, estadísticas) sigue refiriéndose solo a la colonia propia sin filtrar. Los sistemas que deben tratar a todas usan `forEachAnt`, y `colonies.ts` resuelve nido y feromonas por `colonyId`.
+27. **Un `SpatialIndex` reconstruido en cada tick** (Fase 5). Reconstruirlo es O(n) y barato; mantenerlo incrementalmente obligaría a todos los movimientos a notificarlo. Lo usan la percepción, el combate y la caza.
+28. **El combate es un estado de la entidad (`ant.foe`), no una FSM aparte** (Fase 5). `BehaviorSystem` deja quietas a las trabadas y `CombatSystem` aplica el daño. Así cualquier casta y cualquier colonia combaten con las mismas reglas, y la muerte sigue registrándose solo en `MortalitySystem`.
+29. **Las soldados se rigen por la misma regla de umbral de respuesta que las demás castas** (Fase 5). La amenaza percibida es un estímulo más en `casteDemand`; no hay ninguna orden central de "crear soldados".
+30. **La conservación de masa incluye a las rivales** (`sim.foodLedger()`, Fase 5). El cuerpo de una araña abatida entra como alimento nuevo anunciado con `food:spawned`, igual que lo que producen las plantas.
+31. **Los campos de feromona saben si están vacíos** (Fase 5). Con 3 campos por colonia, recorrer rejillas vacías era el mayor coste; ahora se saltan, y la evaporación se aplica compuesta cada N ticks, con el mismo resultado.

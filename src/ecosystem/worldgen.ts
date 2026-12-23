@@ -1,6 +1,6 @@
 import type { Rng } from '../core/rng.ts';
 import type { SimConfig } from '../sim/config.ts';
-import { POND_CELL, World } from './World.ts';
+import { POND_CELL, World, type Nest } from './World.ts';
 
 /** Distancia mínima (celdas) entre el nido y rocas / alimento generado. */
 const NEST_CLEARANCE = 12;
@@ -176,4 +176,34 @@ function fillCircle(
       if (dx * dx + dy * dy <= r2) fn(x, y);
     }
   }
+}
+
+/**
+ * Sitio para el nido de una colonia rival: terreno firme y seco, lejos del
+ * nido propio (≥ minDistance) y de otros nidos rivales. Entre los candidatos
+ * válidos elige uno al azar (determinista). Null si no hay sitio.
+ */
+export function placeRivalNest(
+  world: World,
+  rng: Rng,
+  minDistance: number,
+  radius: number,
+  others: readonly Nest[],
+): Nest | null {
+  const margin = radius + 6;
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const x = Math.floor(rng.range(margin, world.width - margin)) + 0.5;
+    const y = Math.floor(rng.range(margin, world.height - margin)) + 0.5;
+    const far = Math.min(minDistance, Math.hypot(world.width, world.height) * 0.35);
+    if (Math.hypot(x - world.nest.x, y - world.nest.y) < far) continue;
+    if (others.some((n) => Math.hypot(x - n.x, y - n.y) < far * 0.7)) continue;
+    let ok = true;
+    fillCircle(world, x, y, radius + 1, (cx, cy) => {
+      const i = world.index(cx, cy);
+      if (world.obstacles[i] !== 0 || world.depth[i]! > 0) ok = false;
+    });
+    if (!ok) continue;
+    return { x, y, radius };
+  }
+  return null;
 }

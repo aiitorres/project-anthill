@@ -17,6 +17,14 @@ export const COLORS = {
   plantWinter: '#8a7a5a',
   night: [6, 10, 26] as const,
   rain: 'rgba(160,190,220,0.35)',
+  /** Amenazas (Fase 5). */
+  rival: '#e06c75',
+  rivalSoldier: '#ff4d5e',
+  rivalTerritory: [224, 108, 117] as const,
+  alarm: [236, 72, 153] as const,
+  predator: '#b5523b',
+  predatorLegs: '#e08a5f',
+  spark: '#ffe08a',
 };
 
 /** Color por estado de comportamiento (canvas y barras de actividad). */
@@ -45,6 +53,12 @@ export const STATE_COLORS: Record<string, string> = {
   moveEgg: '#e7f5d0',
   // Reina
   lay: '#c792ea',
+  // Amenazas (Fase 5)
+  flee: '#ff8fa3',
+  guard: '#e5c07b',
+  respond: '#f0a35e',
+  attack: '#ff5555',
+  home: '#9c6b6b',
 };
 
 /** Vista subterránea. */

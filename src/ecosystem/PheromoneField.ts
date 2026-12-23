@@ -1,6 +1,11 @@
 import type { PheromoneParams } from '../sim/config.ts';
 
-export type PheromoneKind = 'home' | 'food';
+/**
+ * `home`: rastro de vuelta al nido (y marca de territorio).
+ * `food`: rastro de reclutamiento hacia la comida.
+ * `alarm`: alarma volátil que dejan las hormigas atacadas o que huyen (Fase 5).
+ */
+export type PheromoneKind = 'home' | 'food' | 'alarm';
 
 /**
  * Campo escalar de feromona sobre la rejilla del mundo.
@@ -15,6 +20,8 @@ export class PheromoneField {
   readonly data: Float32Array;
   readonly params: PheromoneParams;
   private scratch: Float32Array;
+  /** false si el campo está vacío (todo 0): evaporar y difundir se pueden saltar. */
+  private active = false;
 
   constructor(width: number, height: number, params: PheromoneParams) {
     this.width = width;
@@ -29,6 +36,12 @@ export class PheromoneField {
     const i = Math.floor(y) * this.width + Math.floor(x);
     const v = this.data[i]! + amount;
     this.data[i] = v > this.params.max ? this.params.max : v;
+    this.active = true;
+  }
+
+  /** ¿Puede haber feromona en el campo? (false = todo a 0). */
+  isActive(): boolean {
+    return this.active;
   }
 
   sample(x: number, y: number): number {
@@ -36,19 +49,30 @@ export class PheromoneField {
     return this.data[Math.floor(y) * this.width + Math.floor(x)]!;
   }
 
-  evaporate(multiplier = 1): void {
-    const keep = Math.max(0, 1 - this.params.evaporation * multiplier);
+  /**
+   * Evaporación de `ticks` ticks de una vez (factor compuesto), para no
+   * recorrer la rejilla en cada tick.
+   */
+  evaporate(multiplier = 1, ticks = 1): void {
+    if (!this.active) return;
+    const keep = Math.pow(Math.max(0, 1 - this.params.evaporation * multiplier), ticks);
     const d = this.data;
+    let any = false;
     for (let i = 0; i < d.length; i++) {
       const v = d[i]! * keep;
-      d[i] = v < 1e-4 ? 0 : v;
+      if (v < 1e-4) d[i] = 0;
+      else {
+        d[i] = v;
+        any = true;
+      }
     }
+    this.active = any;
   }
 
   /** @param blocked celdas (≠ 0) que no reciben ni ceden feromona (rocas, agua). */
   diffuse(blocked?: Uint8Array): void {
     const rate = this.params.diffusion;
-    if (rate <= 0) return;
+    if (rate <= 0 || !this.active) return;
     const { width: w, height: h, data: src } = this;
     const dst = this.scratch;
     for (let y = 0; y < h; y++) {
@@ -79,6 +103,7 @@ export class PheromoneField {
 
   clear(): void {
     this.data.fill(0);
+    this.active = false;
   }
 
   /** Borra la feromona de las celdas marcadas (p. ej., encharcadas). */

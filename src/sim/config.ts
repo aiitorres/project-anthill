@@ -26,6 +26,8 @@ export interface SimConfig {
   initialWorkers: number;
   initialNurses: number;
   initialScouts: number;
+  /** Soldados iniciales (Fase 5): vigilan el nido de superficie desde el principio. */
+  initialSoldiers: number;
   /** Cría inicial por etapa (con desarrollo aleatorio dentro de la etapa). */
   initialEggs: number;
   initialLarvae: number;
@@ -40,7 +42,7 @@ export interface SimConfig {
   /** Tope de alimento total en el mundo: por encima, las plantas no producen. */
   maxWorldFood: number;
 
-  pheromones: { home: PheromoneParams; food: PheromoneParams };
+  pheromones: { home: PheromoneParams; food: PheromoneParams; alarm: PheromoneParams };
   pheromoneDiffusionInterval: number;
   /** Cantidad base depositada por tick por una hormiga con presupuesto 1. */
   pheromoneDeposit: number;
@@ -153,6 +155,61 @@ export interface SimConfig {
   plantMaxFood: number;
   plantRadius: number;
 
+  // ── Amenazas (Fase 5) ───────────────────────────────────────
+  /** Alarma depositada por tick por una hormiga atacada (con presupuesto 1). */
+  alarmDeposit: number;
+  /** Concentración de alarma a partir de la cual huyen obreras y exploradoras. */
+  alarmFleeThreshold: number;
+  /** Radio en que obreras/exploradoras ven un depredador; radio de vigilancia de soldados. */
+  threatSenseWorker: number;
+  threatSenseSoldier: number;
+  fleeTicks: number;
+  /** Con menos salud que esto, una hormiga no soldado rompe el combate y huye. */
+  fleeHealth: number;
+  /** Distancia de combate cuerpo a cuerpo. */
+  engageRange: number;
+  /** Probabilidad de que dos obreras rivales que se cruzan peleen. */
+  workerAggression: number;
+  /** Amenaza percibida por la colonia: ganancia por daño recibido, tope y vida media (días). */
+  threatGain: number;
+  threatMax: number;
+  threatHalfLifeDays: number;
+  /** Soldados deseados: fracción base de adultas + extra por amenaza (con amenaza 1). */
+  soldierFraction: number;
+  soldierThreatFraction: number;
+  soldierPatrolRadius: number;
+  soldierChaseRadius: number;
+  /** Depredadores: cada cuántos ticks se sortea su llegada y probabilidad por estación. */
+  predatorCheckInterval: number;
+  predatorChance: number[];
+  maxPredators: number;
+  predatorSpeed: number;
+  predatorHuntSpeed: number;
+  predatorHuntTicks: number;
+  predatorSense: number;
+  predatorAttack: number;
+  /** Multiplicador del daño que recibe el depredador. */
+  predatorArmor: number;
+  /** Presas que come antes de marcharse. */
+  predatorAppetite: number;
+  predatorEatTicks: number;
+  predatorMaxTicks: number;
+  predatorFleeHealth: number;
+  /** Alimento que deja un depredador muerto. */
+  predatorFood: number;
+  /** Colonias rivales. */
+  rivalColonies: number;
+  rivalInitialAnts: number;
+  rivalInitialFood: number;
+  rivalMaxAnts: number;
+  /** Alimento que cuesta cada hormiga rival nueva y ritmo máximo de nacimientos (por tick). */
+  rivalAntCost: number;
+  rivalBirthRate: number;
+  rivalMinDistance: number;
+  rivalNestRadius: number;
+  /** Reservas máximas de una colonia rival: con el almacén lleno, sus obreras no salen. */
+  rivalStorageCap: number;
+
   statsMaxSamples: number;
   statsSampleInterval: number;
 }
@@ -166,6 +223,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   initialWorkers: 70,
   initialNurses: 5,
   initialScouts: 4,
+  initialSoldiers: 4,
   initialEggs: 4,
   initialLarvae: 6,
   initialPupae: 4,
@@ -180,6 +238,8 @@ export const DEFAULT_CONFIG: SimConfig = {
   pheromones: {
     home: { evaporation: 0.0012, diffusion: 0.04, max: 6 },
     food: { evaporation: 0.0025, diffusion: 0.06, max: 6 },
+    // Alarma: volátil (vida media ~1 minuto de juego) y muy difusiva.
+    alarm: { evaporation: 0.012, diffusion: 0.22, max: 4 },
   },
   pheromoneDiffusionInterval: 4,
   pheromoneDeposit: 0.35,
@@ -247,12 +307,51 @@ export const DEFAULT_CONFIG: SimConfig = {
   plantMaxFood: 40,
   plantRadius: 3,
 
+  alarmDeposit: 1.5,
+  alarmFleeThreshold: 0.35,
+  threatSenseWorker: 5,
+  threatSenseSoldier: 9,
+  fleeTicks: 90,
+  fleeHealth: 0.45,
+  engageRange: 1.1,
+  workerAggression: 0.35,
+  threatGain: 0.6,
+  threatMax: 2,
+  threatHalfLifeDays: 1.5,
+  soldierFraction: 0.04,
+  soldierThreatFraction: 0.1,
+  soldierPatrolRadius: 12,
+  soldierChaseRadius: 25,
+  predatorCheckInterval: 600,
+  predatorChance: [0.35, 0.5, 0.35, 0],
+  maxPredators: 2,
+  predatorSpeed: 0.26,
+  predatorHuntSpeed: 0.46,
+  predatorHuntTicks: 150,
+  predatorSense: 7,
+  predatorAttack: 0.03,
+  predatorArmor: 0.5,
+  predatorAppetite: 2,
+  predatorEatTicks: 400,
+  predatorMaxTicks: 1800 * 1.5,
+  predatorFleeHealth: 0.3,
+  predatorFood: 15,
+  rivalColonies: 1,
+  rivalInitialAnts: 24,
+  rivalInitialFood: 40,
+  rivalMaxAnts: 70,
+  rivalAntCost: 2.5,
+  rivalBirthRate: 0.004,
+  rivalMinDistance: 60,
+  rivalNestRadius: 3,
+  rivalStorageCap: 300,
+
   statsMaxSamples: 600,
   statsSampleInterval: 30,
 };
 
 export type ConfigOverrides = Partial<Omit<SimConfig, 'pheromones'>> & {
-  pheromones?: Partial<{ home: Partial<PheromoneParams>; food: Partial<PheromoneParams> }>;
+  pheromones?: Partial<{ home: Partial<PheromoneParams>; food: Partial<PheromoneParams>; alarm: Partial<PheromoneParams> }>;
 };
 
 export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
@@ -263,6 +362,7 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
     pheromones: {
       home: { ...DEFAULT_CONFIG.pheromones.home, ...pheromones?.home },
       food: { ...DEFAULT_CONFIG.pheromones.food, ...pheromones?.food },
+      alarm: { ...DEFAULT_CONFIG.pheromones.alarm, ...pheromones?.alarm },
     },
   };
 }

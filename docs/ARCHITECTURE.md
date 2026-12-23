@@ -11,6 +11,7 @@
 | Ecosistema dinámico | Reloj ambiental con día/noche, estaciones, tiempo atmosférico y temperatura de aire y suelo. Los efectos son fisiológicos (metabolismo, velocidad, desarrollo, puesta) y de comportamiento (resguardarse), no decorativos. |
 | Ciclo de vida real | La población solo crece por reproducción: la reina pone huevos con las reservas, las nodrizas crían a las larvas y la casta se decide al eclosionar según lo que necesite la colonia. Sin reina, la colonia se extingue. |
 | Hormiguero subterráneo funcional | El espacio del nido es un recurso: los almacenes limitan las reservas, las cámaras de cría limitan la puesta y la colonia excava cámaras nuevas cuando se llenan. Las hormigas se desplazan de verdad por los túneles. |
+| Amenazas que regulan a la colonia | Depredadores, colonias rivales y combate con reglas locales: la alarma recluta soldados, la amenaza percibida cambia la casta de las que nacen y las obreras huyen. Mismas reglas para todas las colonias. |
 | Crecimiento durante meses | Capas con dependencias en una sola dirección, sistemas enchufables, determinismo para depurar, pruebas por módulo. |
 
 ## 2. Capas y dependencias
@@ -50,7 +51,7 @@ Reglas:
   
   Cada hormiga tiene `layer` (`surface` o `underground`) y una posición continua en las coordenadas de esa capa.
 - **Pipeline por tick** (orden fijo y determinista):
-  `environment → nest → behavior → metabolism → brood → mortality → corpses → pheromones → vegetation → stats`
+  `environment → nest → threats → behavior → combat → metabolism → brood → mortality → corpses → rivals → pheromones → vegetation → stats`
 - **Determinismo**: toda la aleatoriedad pasa por `Rng` con semilla. Con la misma semilla se obtiene el mismo resultado (hay una prueba que lo comprueba).
 - **Eventos**: `EventBus` tipado (`ant:born`, `ant:died`, `food:delivered`, `food:discovered`, `brood:laid`, `brood:stage`, `brood:eclosed`, `brood:died`, `queen:died`, `colony:extinct`…) para desacoplar estadísticas, registros y UI.
 
@@ -119,9 +120,24 @@ Reglas:
 - **Comportamiento**: `canForage` (sin lluvia apreciable ni frío) y `canScout` (además, con luz). Las obreras no salen si no se cumple; si están fuera, pasan a `shelter` (estado común, `makeShelterState`) y luego a la reserva. Las exploradoras se resguardan de noche.
 - **Regulación que emerge**: en invierno la colonia vive de lo almacenado, porque no se forrajea ni se pone y el metabolismo es lento. En primavera se reactiva la puesta, y las plantas y la humedad marcan cuánto alimento hay.
 
+### Amenazas (Fase 5)
+```
+ araña: prowl ──presa──► hunt ──la agarra──► (combate) ──la mata──► eat ──saciada/herida/lluvia──► leave
+ obrera: ve araña / huele alarma ──► flee (deja alarma hacia el nido) ──► retoma su tarea
+ soldado: guard ──alarma──► respond (sube el gradiente) ──ve la amenaza──► attack ──► guard
+```
+- **Colonias**: `s.ants` = colonia propia (id 1); `s.rivals[i]` = `RivalColony` (id 2+i) con sus `ants`, `pheromones`, `nest`, `food` y `deaths`. `sim/colonies.ts`: `forEachAnt`, `findAnyAnt`, `nestOf`, `pheromonesOf`, `inOwnNest`, `addThreat`.
+- **ThreatSystem** (antes del comportamiento): reconstruye `surfaceIndex` (`ecosystem/SpatialIndex.ts`), hace llegar arañas según la estación, ejecuta su IA y hace decaer la amenaza de cada colonia.
+- **Percepción y huida** (`behavior/threat.ts`): `senseDanger` (araña a la vista o alarma por encima del umbral) → `flee`; `layAlarm` deja un rastro con `alarmBudget` decreciente.
+- **Defensa** (`makeDefenderStates`): FSM común `guard/respond/attack` para las soldados de cualquier colonia.
+- **Combate** (después del comportamiento): `ant.foe = {kind, id}` marca un combate trabado. `BehaviorSystem` deja quietas a las trabadas (o las hace huir si están malheridas); `CombatSystem` traba enfrentamientos nuevos entre colonias, aplica el daño (`attack` × `armor`), deja alarma, sube la amenaza, mata arañas (su cuerpo queda como alimento) y registra al atacante. `MortalitySystem` asigna la causa (`predation`/`combat`) y emite `combat:kill`.
+- **Reproducción**: `casteDemand` incluye soldados = adultos × (`soldierFraction` + `soldierThreatFraction` × min(1, amenaza)) − soldados existentes.
+- **Rivales** (`behavior/castes/rival.ts`, `RivalSystem`): forrajeo con sus feromonas, nacimientos pagados con sus reservas, extinción.
+- **Conservación**: `sim.foodLedger()` suma mundo, reservas, carga y consumo de todas las colonias.
+
 ### Comportamiento (IA)
 - `StateMachine` genérica **sin estado propio**: el estado vive en la entidad (`ant.state`, `ant.stateTicks`), así que una sola instancia sirve a toda una casta y el estado se puede serializar.
-- Cada casta tiene su archivo en `behavior/castes/` (`queen`, `worker`, `nurse` y `scout`) y se registra en `behavior/registry.ts`.
+- Cada casta tiene su archivo en `behavior/castes/` (`queen`, `worker`, `nurse`, `scout` y `soldier`; `rival` para las colonias rivales) y se registra en `behavior/registry.ts`.
 - `behavior/steering.ts` reúne las primitivas compartidas: sensores de feromona (3 antenas), giro hacia un objetivo, deambular, locomoción con rodeo de obstáculos y depósito de rastro.
 - `behavior/common.ts` reúne lo que comparten las castas: umbrales fisiológicos, `needsInterrupt`, comer en el almacén (`eatAtStores`, `makeGoHomeToEat`), el descanso con bonificación en cámara (`makeRestState`), el resguardo (`makeShelterState`) y el reclutamiento para tareas (`recruitTask`). Los ids de estado compartidos (`rest`, `goHomeToEat` y `shelter`) significan lo mismo en todas las castas.
 - `behavior/nestNav.ts`: navegación entre capas y dentro del hormiguero (`travel`, `followField`, `loiterIn`, `navigateHome`).
@@ -129,7 +145,7 @@ Reglas:
 - Las necesidades fisiológicas (energía y hambre) interrumpen la tarea en curso mediante `needsInterrupt`.
 
 ### Feromonas
-- Dos campos: `home` (lo dejan las que exploran y sirve para volver) y `food` (lo dejan las que vuelven con carga y sirve para reclutar).
+- Tres campos por colonia: `home` (lo dejan las que exploran y sirve para volver; el de una rival marca su territorio), `food` (lo dejan las que vuelven con carga y sirve para reclutar) y `alarm` (muy volátil; lo deja quien recibe daño o huye).
 - La intensidad depositada decae con la distancia recorrida desde el origen (`trailBudget`), lo que genera un gradiente.
 - La integración de camino es la guía principal para volver al nido; el rastro `home` solo se sigue si apunta aproximadamente hacia el nido (decisión documentada en PROJECT_STATUS).
 
@@ -152,10 +168,10 @@ Restricción de sintaxis (por el type stripping): nada de `enum`, `namespace` ni
 index.html
 src/
   core/        rng, math, events                 (base, sin dependencias)
-  sim/         config, SimState (contratos), Simulation (composición)
-  entities/    Ant, Brood, Corpse, Colony, castes, metabolism, reproduction
-  behavior/    StateMachine, steering, nestNav, common, registry, castes/<casta>.ts
-  ecosystem/   World, PheromoneField, worldgen, Underground, nestPlanner, climate
+  sim/         config, SimState (contratos), Simulation (composición), colonies (ayudas por colonia)
+  entities/    Ant, Brood, Corpse, Colony, RivalColony, Predator, castes, metabolism, reproduction
+  behavior/    StateMachine, steering, nestNav, common, threat, registry, castes/<casta>.ts
+  ecosystem/   World, PheromoneField, SpatialIndex, worldgen, Underground, nestPlanner, climate
   systems/     un archivo por sistema del pipeline
   stats/       StatsRecorder
   ui/          App, SimRunner, theme, dom, render/ (Surface, Underground), panels/ (Stats, Queen, Nest, Inspector, Controls), charts/, styles.css
@@ -172,3 +188,4 @@ docs/          documentación técnica
 - **Nueva tarea de obrera**: sus estados en `castes/worker.ts`, su demanda en `NestStatus` (que calcula `NestSystem`) y su rama en `recruitTask`.
 - **Nuevo efecto del clima**: una función pura en `climate.ts` (probada en `tests/climate.test.ts`), aplicada en el sistema que corresponda y leyendo `s.environment`. Si depende de un dato nuevo del entorno, ese dato se añade a `Environment` y lo actualiza `EnvironmentSystem`.
 - **Nuevo campo de feromona**: añadir el tipo a `PheromoneKind`, sus parámetros en `config.pheromones` y su creación en `Simulation`. `PheromoneSystem` lo procesa automáticamente.
+- **Nueva amenaza**: una entidad plana en `entities/`, su IA en `ThreatSystem` (o un sistema propio antes de `behavior`), que las hormigas la perciban en `nearestThreat`/`locate` (`behavior/threat.ts`) y, si combate, un `Foe.kind` nuevo resuelto en `CombatSystem`.

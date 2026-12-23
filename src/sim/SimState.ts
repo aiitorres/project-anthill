@@ -5,6 +5,9 @@ import type { Brood, BroodDeathCause, BroodStage } from '../entities/Brood.ts';
 import type { Caste } from '../entities/castes.ts';
 import type { Colony } from '../entities/Colony.ts';
 import type { Corpse } from '../entities/Corpse.ts';
+import type { Predator } from '../entities/Predator.ts';
+import type { RivalColony } from '../entities/RivalColony.ts';
+import type { SpatialIndex } from '../ecosystem/SpatialIndex.ts';
 import type { Environment, Season, Weather } from '../ecosystem/climate.ts';
 import type { ChamberKind, Underground } from '../ecosystem/Underground.ts';
 import type { PheromoneMap } from '../ecosystem/PheromoneField.ts';
@@ -36,6 +39,14 @@ export interface SimEvents {
   'env:flood': { cells: number };
   /** Una planta produjo alimento. */
   'plant:produced': { plantId: number; amount: number };
+  'predator:arrived': { predatorId: number };
+  'predator:left': { predatorId: number; eaten: number };
+  /** Un depredador murió en combate; `colonyId` es la colonia que lo abatió. */
+  'predator:killed': { predatorId: number; colonyId: number | null };
+  /** Una hormiga murió en combate o devorada. `killerColony` null = depredador. */
+  'combat:kill': { victimId: number; victimColony: number; killerColony: number | null };
+  'rival:born': { colonyId: number; antId: number };
+  'rival:extinct': { colonyId: number; tick: number };
 }
 
 /**
@@ -75,7 +86,13 @@ export interface SimState {
   readonly underground: Underground;
   /** Reloj y clima (lo actualiza EnvironmentSystem al principio de cada tick). */
   readonly environment: Environment;
+  /** Hormigas de la colonia propia (las rivales están en `rivals[i].ants`). */
   ants: Ant[];
+  /** Colonias rivales (Fase 5). */
+  readonly rivals: RivalColony[];
+  predators: Predator[];
+  /** Índice espacial de las hormigas de superficie de todas las colonias (se reconstruye cada tick). */
+  readonly surfaceIndex: SpatialIndex;
   brood: Brood[];
   corpses: Corpse[];
   nestStatus: NestStatus;
@@ -87,7 +104,12 @@ export interface SimState {
   findCorpse(id: number): Corpse | undefined;
   /** Crea un individuo de cría (por defecto, un huevo recién puesto). */
   addBrood(x: number, y: number, stage?: BroodStage): Brood;
+  /** Busca en la colonia propia (para cualquier colonia: `findAnyAnt` de colonies.ts). */
   findAnt(id: number): Ant | undefined;
+  findPredator(id: number): Predator | undefined;
+  addPredator(x: number, y: number): Predator;
+  /** Crea una hormiga de una colonia rival en superficie. */
+  spawnRivalAnt(rival: RivalColony, caste: Caste, x: number, y: number, countAsBirth?: boolean): Ant;
   findBrood(id: number): Brood | undefined;
 }
 

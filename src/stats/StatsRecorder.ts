@@ -32,6 +32,15 @@ export interface StatSample {
   rain: number;
   light: number;
   flooded: number;
+  /** Amenazas (Fase 5). */
+  predators: number;
+  threat: number;
+  soldiers: number;
+  /** Población y reservas de las colonias rivales (sumadas). */
+  rivalPopulation: number;
+  rivalFood: number;
+  /** Muertes propias acumuladas por depredación y combate. */
+  violentDeaths: number;
 }
 
 export type NumericStatKey = {

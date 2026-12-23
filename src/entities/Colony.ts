@@ -31,7 +31,15 @@ export class Colony {
   eggInvestment = 0;
 
   births = 0;
-  deaths: Record<DeathCause, number> = { starvation: 0, old_age: 0, exposure: 0 };
+  deaths: Record<DeathCause, number> = { starvation: 0, old_age: 0, exposure: 0, predation: 0, combat: 0 };
+  /**
+   * Amenaza percibida (0..threatMax): sube con el daño que reciben sus
+   * hormigas y decae con el tiempo. Sube la demanda de soldados.
+   */
+  threat = 0;
+  /** Depredadores y hormigas rivales abatidos por la colonia. */
+  predatorsKilled = 0;
+  enemiesKilled = 0;
   broodDeaths: Record<BroodStage, number> = { egg: 0, larva: 0, pupa: 0 };
 
   /** Id de la reina viva, o null si no hay reina. */

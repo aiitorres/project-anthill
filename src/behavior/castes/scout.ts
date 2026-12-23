@@ -6,6 +6,7 @@ import { canScout } from '../../ecosystem/climate.ts';
 import { HUNGRY, makeGoHomeToEat, makeRestState, makeShelterState, navigateHome, needsInterrupt, TIRED } from '../common.ts';
 import { travel } from '../nestNav.ts';
 import { StateMachine, type StateDef } from '../StateMachine.ts';
+import { makeFleeState, senseDanger } from '../threat.ts';
 import { layTrail, moveForward, steerByField, turnAround, wander } from '../steering.ts';
 
 /**
@@ -30,6 +31,7 @@ export const SCOUT_STATES = {
   goHomeToEat: 'goHomeToEat',
   rest: 'rest',
   shelter: 'shelter',
+  flee: 'flee',
 } as const;
 
 export const STATE_LABELS: Record<string, string> = {
@@ -66,6 +68,7 @@ const scout: StateDef<Ant, SimState> = {
     }
     eatIfHungryOnFood(ant, s);
     if (s.world.isInNest(ant.x, ant.y)) ant.trailBudget = 1;
+    if ((ant.stateTicks + ant.id) % 3 === 0 && senseDanger(ant, s)) return SCOUT_STATES.flee;
 
     if ((ant.stateTicks + ant.id) % FOOD_SCAN_PERIOD === 0) {
       const f = s.world.findNearestFood(ant.x, ant.y, profile.foodSenseRadius);
@@ -102,6 +105,7 @@ const report: StateDef<Ant, SimState> = {
       return ant.hunger >= HUNGRY ? SCOUT_STATES.goHomeToEat : SCOUT_STATES.scout;
     }
     eatIfHungryOnFood(ant, s);
+    if ((ant.stateTicks + ant.id) % 3 === 0 && senseDanger(ant, s)) return SCOUT_STATES.flee;
     navigateHome(ant, s, profile.speed);
     layTrail(ant, s.pheromones.food, s.config.pheromoneDeposit * s.config.scoutMarkBoost, s.config.trailBudgetDecay);
     return null;
@@ -126,4 +130,6 @@ const shelter = makeShelterState(
   () => SCOUT_STATES.scout,
 );
 
-export const scoutBehavior = new StateMachine<Ant, SimState>([scout, report, goHomeToEat, rest, shelter]);
+const flee = makeFleeState(profile, (ant) => (ant.target?.kind === 'food' ? SCOUT_STATES.report : SCOUT_STATES.scout));
+
+export const scoutBehavior = new StateMachine<Ant, SimState>([scout, report, goHomeToEat, rest, shelter, flee]);

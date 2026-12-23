@@ -20,10 +20,16 @@ export const STABLE_CLIMATE: ConfigOverrides = {
   scoutMinLight: 0,
 };
 
-/** Simulación sobre un mundo controlado (sin plantas), sin hormigas iniciales y con clima estable. */
+/** Sin depredadores ni colonias rivales (las amenazas se prueban aparte). */
+export const NO_THREATS: ConfigOverrides = {
+  rivalColonies: 0,
+  predatorChance: [0, 0, 0, 0],
+};
+
+/** Simulación sobre un mundo controlado (sin plantas), sin hormigas iniciales, con clima estable y sin amenazas. */
 export function controlledSim(overrides: ConfigOverrides = {}, world = emptyWorld()): Simulation {
   return new Simulation(
-    { worldWidth: world.width, worldHeight: world.height, ...STABLE_CLIMATE, ...overrides },
+    { worldWidth: world.width, worldHeight: world.height, ...STABLE_CLIMATE, ...NO_THREATS, ...overrides },
     { world, spawnInitialAnts: false },
   );
 }

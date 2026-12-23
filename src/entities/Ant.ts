@@ -2,7 +2,18 @@ import type { Rng } from '../core/rng.ts';
 import { TAU } from '../core/math.ts';
 import { getCasteProfile, type Caste } from './castes.ts';
 
-export type TargetKind = 'food' | 'nest' | 'point' | 'larva' | 'queen' | 'dig' | 'corpse' | 'egg';
+export type TargetKind =
+  | 'food'
+  | 'nest'
+  | 'point'
+  | 'larva'
+  | 'queen'
+  | 'dig'
+  | 'corpse'
+  | 'egg'
+  /** Fase 5: una hormiga enemiga o un depredador al que atacar. */
+  | 'enemy'
+  | 'predator';
 
 export interface Target {
   x: number;
@@ -12,8 +23,17 @@ export interface Target {
   id?: number;
 }
 
-/** `exposure`: a la intemperie (tormenta, helada) o atrapada en un charco. */
-export type DeathCause = 'starvation' | 'old_age' | 'exposure';
+/**
+ * `exposure`: a la intemperie (tormenta, helada) o atrapada en un charco.
+ * `predation`: la mató un depredador. `combat`: la mató una hormiga rival.
+ */
+export type DeathCause = 'starvation' | 'old_age' | 'exposure' | 'predation' | 'combat';
+
+/** Rival en un combate cuerpo a cuerpo: otra hormiga o un depredador. */
+export interface Foe {
+  kind: 'ant' | 'predator';
+  id: number;
+}
 
 /** Capa en la que está la hormiga: sus (x, y) son coordenadas de esa capa. */
 export type Layer = 'surface' | 'underground';
@@ -79,7 +99,15 @@ export interface Ant {
    */
   speedMul: number;
   /** Último daño sufrido: decide la causa si la salud llega a 0. */
-  harmedBy: 'starvation' | 'exposure' | null;
+  harmedBy: Exclude<DeathCause, 'old_age'> | null;
+  /** Con quién combate ahora mismo (lo resuelve CombatSystem), o null. */
+  foe: Foe | null;
+  /** Intensidad de la alarma que deja al huir; se recarga al recibir daño o ver una amenaza. */
+  alarmBudget: number;
+  /** Última amenaza vista (para huir de ella), o null. */
+  threat: { x: number; y: number } | null;
+  /** Quién la hirió por última vez: id de colonia, o null si fue un depredador (o nadie). */
+  lastAttacker: number | null;
 
   alive: boolean;
   deathCause: DeathCause | null;
@@ -121,6 +149,10 @@ export function createAnt(
     knownStorageFull: false,
     speedMul: 1,
     harmedBy: null,
+    foe: null,
+    alarmBudget: 0,
+    threat: null,
+    lastAttacker: null,
     alive: true,
     deathCause: null,
   };

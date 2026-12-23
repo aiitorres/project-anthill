@@ -11,6 +11,7 @@ import {
   speedFactor,
   yearFractionAt,
 } from '../ecosystem/climate.ts';
+import { forEachAnt, inOwnNest } from '../sim/colonies.ts';
 import type { SimState, System } from '../sim/SimState.ts';
 
 /** Cada cuántos ticks se recalcula la inundación (cambia despacio). */
@@ -71,7 +72,9 @@ export class EnvironmentSystem implements System {
     env.puddleLevel = clamp(env.puddleLevel + env.rain * cfg.puddleRise - cfg.puddleDrain, 0, 1);
 
     if (s.tick % FLOOD_INTERVAL === 0 && s.world.updateFlooding(env.puddleLevel)) {
-      for (const field of Object.values(s.pheromones)) field.clearWhere(s.world.flooded);
+      for (const m of [s.pheromones, ...s.rivals.map((r) => r.pheromones)]) {
+        for (const field of Object.values(m)) field.clearWhere(s.world.flooded);
+      }
       s.events.emit('env:flood', { cells: s.world.floodedCells() });
     }
 
@@ -86,21 +89,20 @@ export class EnvironmentSystem implements System {
     const exposed = isExposed(env, cfg);
     const world = s.world;
     const anyFlooded = world.floodedCells() > 0;
-    for (const ant of s.ants) {
-      if (!ant.alive) continue;
+    forEachAnt(s, (ant) => {
       if (ant.layer === 'underground') {
         ant.speedMul = undergroundSpeed;
-        continue;
+        return;
       }
       ant.speedMul = surfaceSpeed;
       const inWater = anyFlooded && world.isWet(ant.x, ant.y);
       if (inWater) this.swimToShore(s, ant);
-      // En el nido de superficie (la entrada) se resguarda al instante.
-      if ((exposed || inWater) && !world.isInNest(ant.x, ant.y)) {
+      // En el nido (la entrada del propio, o el nido rival) se resguarda al instante.
+      if ((exposed || inWater) && !inOwnNest(ant, s)) {
         ant.health -= cfg.exposureDamage;
         ant.harmedBy = 'exposure';
       }
-    }
+    });
   }
 
   /** La hormiga atrapada por la crecida nada hacia la celda seca más cercana. */

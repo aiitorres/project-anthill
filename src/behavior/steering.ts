@@ -5,6 +5,19 @@ import type { PheromoneField } from '../ecosystem/PheromoneField.ts';
 
 /** Primitivas de percepción y locomoción compartidas por todas las castas. */
 
+/**
+ * Lo mínimo que necesita la locomoción: lo cumplen las hormigas y los
+ * depredadores (Fase 5).
+ */
+export interface Mover {
+  readonly id: number;
+  x: number;
+  y: number;
+  heading: number;
+  detourTicks: number;
+  speedMul: number;
+}
+
 /** Terreno transitable: lo implementan World (superficie) y Underground. */
 export interface Terrain {
   isBlocked(x: number, y: number): boolean;
@@ -21,7 +34,7 @@ export interface SensorReading {
   right: number;
 }
 
-export function senseField(ant: Ant, field: PheromoneField): SensorReading {
+export function senseField(ant: Mover, field: PheromoneField): SensorReading {
   const s = (offset: number) => {
     const a = ant.heading + offset;
     return field.sample(ant.x + Math.cos(a) * SENSOR_DISTANCE, ant.y + Math.sin(a) * SENSOR_DISTANCE);
@@ -33,7 +46,7 @@ export function senseField(ant: Ant, field: PheromoneField): SensorReading {
  * Gira hacia el sensor con mayor concentración.
  * @returns true si detectó un rastro por encima del umbral.
  */
-export function steerByField(ant: Ant, field: PheromoneField): boolean {
+export function steerByField(ant: Mover, field: PheromoneField): boolean {
   const r = senseField(ant, field);
   const max = Math.max(r.left, r.center, r.right);
   if (max < TRAIL_THRESHOLD) return false;
@@ -43,12 +56,12 @@ export function steerByField(ant: Ant, field: PheromoneField): boolean {
 }
 
 /** Gira hacia un punto; `weight` en [0,1] es la fracción del giro aplicada. */
-export function steerToward(ant: Ant, tx: number, ty: number, weight: number): void {
+export function steerToward(ant: Mover, tx: number, ty: number, weight: number): void {
   const d = angleDelta(ant.heading, angleTo(ant.x, ant.y, tx, ty));
   ant.heading = wrapAngle(ant.heading + d * weight);
 }
 
-export function wander(ant: Ant, rng: Rng, amount: number): void {
+export function wander(ant: Mover, rng: Rng, amount: number): void {
   ant.heading = wrapAngle(ant.heading + rng.range(-amount, amount));
 }
 
@@ -62,7 +75,7 @@ const PROBE_OFFSETS = [0.45, 0.9, 1.35, 1.8, 2.3, 2.8];
  * pared) y activa un rodeo temporal (`ant.detourTicks`).
  * @returns true si se movió.
  */
-export function moveForward(ant: Ant, world: Terrain, baseSpeed: number, rng: Rng): boolean {
+export function moveForward(ant: Mover, world: Terrain, baseSpeed: number, rng: Rng): boolean {
   if (ant.detourTicks > 0) ant.detourTicks--;
   const speed = baseSpeed * ant.speedMul;
   if (tryStep(ant, world, ant.heading, speed)) return true;
@@ -83,7 +96,7 @@ export function moveForward(ant: Ant, world: Terrain, baseSpeed: number, rng: Rn
   return false;
 }
 
-function tryStep(ant: Ant, world: Terrain, heading: number, speed: number): boolean {
+function tryStep(ant: Mover, world: Terrain, heading: number, speed: number): boolean {
   // Se comprueba un poco más adelante del paso para no "rozar" las rocas.
   const look = Math.max(speed, 0.9);
   if (world.isBlocked(ant.x + Math.cos(heading) * look, ant.y + Math.sin(heading) * look)) return false;
@@ -95,13 +108,26 @@ function tryStep(ant: Ant, world: Terrain, heading: number, speed: number): bool
   return true;
 }
 
+/**
+ * Gira alejándose de la mayor concentración (huir de la alarma).
+ * @returns true si detectó el campo por encima del umbral.
+ */
+export function steerAwayFromField(ant: Mover, field: PheromoneField): boolean {
+  const r = senseField(ant, field);
+  const max = Math.max(r.left, r.center, r.right);
+  if (max < TRAIL_THRESHOLD) return false;
+  if (r.center >= r.left && r.center >= r.right) ant.heading = wrapAngle(ant.heading + Math.PI);
+  else ant.heading = wrapAngle(ant.heading + (r.left > r.right ? TRAIL_TURN : -TRAIL_TURN));
+  return true;
+}
+
 /** Deposita feromona proporcional al presupuesto de rastro y lo decae. */
 export function layTrail(ant: Ant, field: PheromoneField, deposit: number, decay: number): void {
   field.deposit(ant.x, ant.y, deposit * ant.trailBudget);
   ant.trailBudget *= decay;
 }
 
-export function turnAround(ant: Ant, rng: Rng): void {
+export function turnAround(ant: Mover, rng: Rng): void {
   ant.heading = wrapAngle(ant.heading + Math.PI + rng.range(-0.4, 0.4));
 }
 

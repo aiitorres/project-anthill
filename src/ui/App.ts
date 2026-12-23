@@ -1,3 +1,4 @@
+import { forEachAnt } from '../sim/colonies.ts';
 import { Simulation } from '../sim/Simulation.ts';
 import { h } from './dom.ts';
 import { ControlsBar } from './panels/ControlsBar.ts';
@@ -46,6 +47,8 @@ export class App {
     const toggles = h('div', { class: 'overlay-toggles' }, [
       toggle('Rastro al nido', 'home', true, (v) => (this.renderer.overlay.homeTrail = v)),
       toggle('Rastro a comida', 'food', true, (v) => (this.renderer.overlay.foodTrail = v)),
+      toggle('Alarma', 'alarm', true, (v) => (this.renderer.overlay.alarm = v)),
+      toggle('Territorio rival', 'territory', true, (v) => (this.renderer.overlay.territory = v)),
     ]);
     const tab = (view: View, label: string) => {
       const b = h('button', { class: 'tab', title: `${label} (V alterna)`, onclick: () => this.setView(view) }, [label]);
@@ -135,14 +138,14 @@ export class App {
     const layer = this.view;
     let best: number | null = null;
     let bestD = layer === 'surface' ? 2.5 * 2.5 : 1.2 * 1.2;
-    for (const a of this.sim.ants) {
-      if (a.layer !== layer) continue;
+    forEachAnt(this.sim, (a) => {
+      if (a.layer !== layer) return;
       const d = (a.x - p.x) ** 2 + (a.y - p.y) ** 2;
       if (d < bestD) {
         bestD = d;
         best = a.id;
       }
-    }
+    });
     this.selectedId = best;
     this.refreshPanels();
   }

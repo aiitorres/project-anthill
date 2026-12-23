@@ -25,13 +25,16 @@ export interface CasteProfile {
   explorationBias: number;
   /** Radio (celdas) en el que detecta alimento directamente. */
   foodSenseRadius: number;
+  /** Daño por tick que inflige en combate cuerpo a cuerpo. */
+  attack: number;
+  /** Multiplicador del daño recibido (menor = más acorazada). */
+  armor: number;
   initialState: string;
 }
 
 /**
- * Solo se registran castas cuyo comportamiento está implementado.
- * Fase 2: reina, obreras, nodrizas y exploradoras. Los soldados llegan en la
- * Fase 5 (ver PROJECT_STATUS.md).
+ * Solo se registran castas cuyo comportamiento está implementado:
+ * reina, obreras, nodrizas y exploradoras (Fase 2) y soldados (Fase 5).
  */
 export const CASTE_PROFILES: Partial<Record<Caste, CasteProfile>> = {
   queen: {
@@ -43,6 +46,8 @@ export const CASTE_PROFILES: Partial<Record<Caste, CasteProfile>> = {
     energyRecovery: 0.002,
     explorationBias: 0,
     foodSenseRadius: 0,
+    attack: 0.002,
+    armor: 0.5,
     initialState: 'lay',
   },
   nurse: {
@@ -54,6 +59,8 @@ export const CASTE_PROFILES: Partial<Record<Caste, CasteProfile>> = {
     energyRecovery: 0.004,
     explorationBias: 0,
     foodSenseRadius: 0,
+    attack: 0.002,
+    armor: 1,
     initialState: 'tend',
   },
   scout: {
@@ -65,6 +72,8 @@ export const CASTE_PROFILES: Partial<Record<Caste, CasteProfile>> = {
     energyRecovery: 0.004,
     explorationBias: 0.9,
     foodSenseRadius: 6,
+    attack: 0.002,
+    armor: 1,
     initialState: 'scout',
   },
   worker: {
@@ -76,7 +85,22 @@ export const CASTE_PROFILES: Partial<Record<Caste, CasteProfile>> = {
     energyRecovery: 0.004,
     explorationBias: 0.04,
     foodSenseRadius: 3,
+    attack: 0.004,
+    armor: 1,
     initialState: 'explore',
+  },
+  soldier: {
+    speed: 0.32,
+    capacity: 0, // no forrajea: defiende
+    lifespanTicks: 1800 * 50,
+    hungerRate: 0.0012, // cuerpo grande: come más
+    energyDrain: 0.0003,
+    energyRecovery: 0.004,
+    explorationBias: 0,
+    foodSenseRadius: 0,
+    attack: 0.02,
+    armor: 0.45,
+    initialState: 'guard',
   },
 };
 

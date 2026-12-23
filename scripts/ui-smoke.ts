@@ -60,7 +60,14 @@ try {
   const broodText = await page.textContent('.card:has(.card-title:text-is("Cría"))');
   check(/Huevos[\s\S]*Larvas[\s\S]*Pupas/.test(broodText ?? ''), 'panel de cría por etapa');
   const casteRows = await page.locator('.card:has(.card-title:text-is("Distribución por castas")) .bar-row').count();
-  check(casteRows === 4, `cuatro castas en la distribución (${casteRows})`);
+  check(casteRows === 5, `cinco castas en la distribución, con soldados (${casteRows})`);
+
+  const threatCard = await page.textContent('.card:has(.card-title:text-is("Amenazas"))');
+  check(/Amenaza[\s\S]*Soldados[\s\S]*Arañas[\s\S]*Colonia rival/.test(threatCard ?? ''), 'tarjeta de amenazas');
+  const conflictCard = await page.locator('.card:has(.card-title:text-is("Historia · conflicto")) canvas').count();
+  check(conflictCard === 1, 'gráfica de conflicto');
+  const toggles = await page.locator('.overlay-toggles .toggle').count();
+  check(toggles === 4, `interruptores de rastros, alarma y territorio (${toggles})`);
 
   const weather = await page.textContent('.weather');
   check(/(Primavera|Verano|Otoño|Invierno) \d+ · .* °C \(nido -?\d+ °C\)/.test(weather ?? ''), `reloj con estación, tiempo y temperatura (${weather})`);
@@ -100,6 +107,25 @@ try {
     console.log('· sin hormigas en superficie ahora mismo (clima): se omite el clic en superficie');
   } else {
     check(surfaceInspect.includes('Superficie'), 'el inspector muestra una hormiga de superficie');
+  }
+
+  // Una hormiga rival también se puede inspeccionar.
+  const rivalTarget = await page.evaluate(() => {
+    const app = (window as any).__anthill;
+    app.runner.paused = true;
+    const sim = app.simulation;
+    const ant = sim.rivals[0]?.ants[0];
+    if (!ant) return null;
+    const canvas = document.querySelector('canvas.surface') as HTMLCanvasElement;
+    const r = canvas.getBoundingClientRect();
+    const g = sim.world;
+    const scale = Math.min(r.width / g.width, r.height / g.height);
+    return { x: r.left + (r.width - g.width * scale) / 2 + ant.x * scale, y: r.top + (r.height - g.height * scale) / 2 + ant.y * scale };
+  });
+  if (rivalTarget) {
+    await page.mouse.click(rivalTarget.x, rivalTarget.y);
+    const rivalInspect = await page.textContent('.inspector-body');
+    check(rivalInspect?.includes('Rival') ?? false, 'el inspector muestra una hormiga rival');
   }
 
   await page.click('.view-tabs .tab:nth-child(2)');
