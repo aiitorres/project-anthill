@@ -51,7 +51,8 @@ try {
   await page.keyboard.press('Space');
 
   const pop = await page.textContent('.metric-grid .metric:nth-child(1) .metric-value');
-  check(pop === '80', `panel de población muestra datos (${pop})`);
+  // 80 iniciales; a 20× puede haber eclosionado ya alguna pupa.
+  check(Number(pop) >= 80 && Number(pop) < 120, `panel de población muestra datos (${pop})`);
   const bars = await page.locator('.bar-row').count();
   check(bars >= 2, `barras de castas y actividad presentes (${bars})`);
   const queen = await page.textContent('.queen-status');
@@ -61,24 +62,48 @@ try {
   const casteRows = await page.locator('.card:has(.card-title:text-is("Distribución por castas")) .bar-row').count();
   check(casteRows === 4, `cuatro castas en la distribución (${casteRows})`);
 
-  // Inspector: clic sobre la posición de una hormiga.
-  const target = await page.evaluate(() => {
-    const app = (window as any).__anthill;
-    app.runner.paused = true;
-    const ant = app.simulation.ants[0];
-    const canvas = document.querySelector('canvas.surface') as HTMLCanvasElement;
-    const r = canvas.getBoundingClientRect();
-    const w = app.simulation.world;
-    const scale = Math.min(r.width / w.width, r.height / w.height);
-    const ox = (r.width - w.width * scale) / 2;
-    const oy = (r.height - w.height * scale) / 2;
-    return { x: r.left + ox + ant.x * scale, y: r.top + oy + ant.y * scale, id: ant.id };
-  });
-  await page.mouse.click(target.x, target.y);
-  const inspector = await page.textContent('.inspector-body');
-  check(inspector?.includes('#') ?? false, 'el inspector muestra la hormiga seleccionada');
-  check(inspector?.includes('Reina') ?? false, 'la primera hormiga es la reina y el inspector la identifica');
+  const nestCard = await page.textContent('.card.nest');
+  check(/Almacenes[\s\S]*Residuos/.test(nestCard ?? ''), 'panel del hormiguero con las cámaras');
+
+  // Inspector: clic sobre una hormiga de la vista activa.
+  const clickAnt = async (layer: 'surface' | 'underground', caste?: string) => {
+    const target = await page.evaluate(
+      ([layer, caste]) => {
+        const app = (window as any).__anthill;
+        app.runner.paused = true;
+        const sim = app.simulation;
+        const ant = sim.ants.find((a: any) => a.layer === layer && (!caste || a.caste === caste));
+        const canvas = document.querySelector('canvas.surface') as HTMLCanvasElement;
+        const r = canvas.getBoundingClientRect();
+        const g = layer === 'surface' ? sim.world : sim.underground;
+        const k = layer === 'surface' ? 1 : 0.98;
+        const scale = Math.min(r.width / g.width, r.height / g.height) * k;
+        const ox = (r.width - g.width * scale) / 2;
+        const oy = (r.height - g.height * scale) / 2;
+        return { x: r.left + ox + ant.x * scale, y: r.top + oy + ant.y * scale };
+      },
+      [layer, caste] as const,
+    );
+    await page.mouse.click(target.x, target.y);
+    return page.textContent('.inspector-body');
+  };
+  const surfaceInspect = await clickAnt('surface');
+  check(surfaceInspect?.includes('Superficie') ?? false, 'el inspector muestra una hormiga de superficie');
+
+  await page.click('.view-tabs .tab:nth-child(2)');
+  check((await page.evaluate(() => (window as any).__anthill.currentView)) === 'underground', 'pestaña Subterráneo');
+  const queenInspect = await clickAnt('underground', 'queen');
+  check(
+    (queenInspect?.includes('Reina') && queenInspect.includes('cámara real')) ?? false,
+    'en la vista subterránea se inspecciona a la reina en la cámara real',
+  );
   await page.evaluate(() => ((window as any).__anthill.runner.paused = false));
+  await page.waitForTimeout(1200);
+  const ugShot = shot.replace(/\.png$/, '') + '-subterraneo.png';
+  await page.screenshot({ path: ugShot });
+  console.log(`captura: ${ugShot}`);
+  await page.keyboard.press('v');
+  check((await page.evaluate(() => (window as any).__anthill.currentView)) === 'surface', 'la tecla V vuelve a Superficie');
 
   await page.waitForTimeout(1500);
   await page.screenshot({ path: shot });

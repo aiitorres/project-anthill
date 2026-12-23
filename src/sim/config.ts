@@ -79,6 +79,40 @@ export interface SimConfig {
   /** Multiplicador del rastro de comida que deja una exploradora al marcar un hallazgo. */
   scoutMarkBoost: number;
 
+  // ── Hormiguero subterráneo (Fase 3) ─────────────────────────
+  undergroundWidth: number;
+  undergroundHeight: number;
+  /** Manchas de roca subterránea (no se pueden excavar). */
+  undergroundRocks: number;
+  /** Radio (celdas) de una cámara. */
+  chamberRadius: number;
+  /** Ticks de trabajo para excavar una celda. */
+  digTicks: number;
+  /** Capacidad por celda de cámara. */
+  storagePerCell: number;
+  broodPerCell: number;
+  restPerCell: number;
+  wastePerCell: number;
+  /**
+   * Reservas por adulto que la colonia quiere poder guardar: no excava
+   * almacenes nuevos si la capacidad ya cubre esa cantidad.
+   */
+  storagePerAdult: number;
+  /** Cada cuántos ticks se revisan las necesidades de espacio. */
+  nestPlanInterval: number;
+  /** Planes de excavación simultáneos como máximo. */
+  maxActivePlans: number;
+  /** Fracción máxima de obreras dedicadas a excavar. */
+  diggerFraction: number;
+  /** Obreras dedicadas a retirar cadáveres como máximo. */
+  maxUndertakers: number;
+  /** Ticks que tarda un cadáver en descomponerse. */
+  corpseDecayTicks: number;
+  /** Multiplicador de recuperación de energía en una cámara de descanso. */
+  restChamberBonus: number;
+  /** Salud que pierde por tick la cría por cada cadáver sin retirar en su cámara. */
+  corpseContaminationDamage: number;
+
   statsMaxSamples: number;
   statsSampleInterval: number;
 }
@@ -125,10 +159,28 @@ export const DEFAULT_CONFIG: SimConfig = {
   larvaStarvationDamage: 0.002,
   queenMaxEggsPerDay: 6,
   queenReservePerAnt: 2,
-  nurseBroodRatio: 6,
+  nurseBroodRatio: 4,
   scoutFraction: 0.05,
   casteThreshold: 1,
   scoutMarkBoost: 2,
+
+  undergroundWidth: 100,
+  undergroundHeight: 60,
+  undergroundRocks: 7,
+  chamberRadius: 3.2,
+  digTicks: 80,
+  storagePerCell: 6,
+  broodPerCell: 1.5,
+  restPerCell: 2,
+  wastePerCell: 3,
+  storagePerAdult: 5,
+  nestPlanInterval: 300,
+  maxActivePlans: 2,
+  diggerFraction: 0.15,
+  maxUndertakers: 5,
+  corpseDecayTicks: 1800 * 6,
+  restChamberBonus: 3,
+  corpseContaminationDamage: 0.0003,
 
   statsMaxSamples: 600,
   statsSampleInterval: 30,

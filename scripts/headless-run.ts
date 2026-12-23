@@ -1,6 +1,7 @@
 /**
  * Ejecuta la simulación sin interfaz e imprime una tabla de evolución.
  * Uso: node --run sim -- [--ticks 36000] [--seed 1337] [--every 1800]
+ * Cámaras: R real · C cría · A almacén · D descanso · X residuos (* = excavándose)
  */
 import { parseArgs } from 'node:util';
 import { Simulation } from '../src/sim/Simulation.ts';
@@ -33,7 +34,13 @@ for (let t = 0; t < ticks; t += every) {
     nacim: sim.colony.births,
     'muertes h/v': `${sim.colony.deaths.starvation}/${sim.colony.deaths.old_age}`,
     'muertes cría': sim.colony.totalBroodDeaths(),
-    reservas: sim.colony.foodStored.toFixed(1),
+    reservas: `${sim.colony.foodStored.toFixed(0)}/${sim.nestStatus.storageCapacity}`,
+    cámaras: sim.underground.chambers
+      .map((c) => ({ royal: 'R', brood: 'C', storage: 'A', rest: 'D', waste: 'X' })[c.kind] + (c.complete ? '' : '*'))
+      .join(''),
+    tierra: sim.colony.soilExcavated,
+    cadáveres: `${sim.corpses.length} (${sim.colony.corpsesRemoved} ret.)`,
+    'bajo tierra': s.underground,
     'comida mundo': sim.world.totalFood().toFixed(0),
   });
 }

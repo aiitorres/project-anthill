@@ -3,21 +3,24 @@ import { getCasteProfile } from '../../entities/castes.ts';
 import { eatFromColony } from '../../entities/metabolism.ts';
 import { eggsPerDay } from '../../entities/reproduction.ts';
 import type { SimState } from '../../sim/SimState.ts';
-import { RESTED, stayInNest, TIRED } from '../common.ts';
+import { RESTED, TIRED } from '../common.ts';
+import { chamberHere, loiterIn } from '../nestNav.ts';
 import { StateMachine, type StateDef } from '../StateMachine.ts';
-import { moveForward, wander } from '../steering.ts';
 
 /**
- * Comportamiento de la REINA. Nunca sale de la cámara central del nido.
+ * Comportamiento de la REINA. Vive en la cámara real del hormiguero.
  *
- *   lay ── no puede poner (sin reservas, hambre, agotada) ──► rest
- *    ▲                                                          │
- *    └──────────────── puede volver a poner ────────────────────┘
+ *   lay ── no puede poner (sin reservas, sin sitio para la cría, hambre, agotada) ──► rest
+ *    ▲                                                                                 │
+ *    └──────────────────────────── puede volver a poner ───────────────────────────────┘
  *
  * - lay:  acumula progreso de puesta a un ritmo proporcional a las reservas
- *         por adulto; cada huevo cuesta `eggCost` de las reservas.
+ *         por adulto; cada huevo cuesta `eggCost` de las reservas y se pone
+ *         en la cámara real (las nodrizas lo llevan a una cámara de cría).
+ *         No pone si la cría ya llena la capacidad de las cámaras de cría.
  * - Comer: normalmente la alimentan las nodrizas; si su hambre es crítica
- *          (p. ej. no quedan nodrizas), come ella misma de las reservas.
+ *          (p. ej. no quedan nodrizas), come ella misma de las reservas
+ *          (simplificación: representa la trofalaxia con cualquier obrera).
  */
 
 export const QUEEN_STATES = {
@@ -34,8 +37,6 @@ export const STATE_LABELS: Record<string, string> = {
 export const QUEEN_SELF_FEED = 0.85;
 /** Con más hambre que esto deja de poner. */
 const QUEEN_TOO_HUNGRY = 0.9;
-/** Fracción del radio del nido en la que se mueve. */
-const CHAMBER = 0.3;
 
 const profile = getCasteProfile('queen');
 
@@ -44,37 +45,36 @@ export function layRatePerTick(s: SimState): number {
   return eggsPerDay(s.colony.foodStored, s.ants.length, s.config) / s.config.ticksPerDay;
 }
 
+/** ¿Hay sitio para más cría en las cámaras de cría? */
+export function broodHasRoom(s: SimState): boolean {
+  return s.brood.length < s.nestStatus.broodCapacity;
+}
+
 function canLay(q: Ant, s: SimState): boolean {
-  return q.hunger < QUEEN_TOO_HUNGRY && q.energy >= TIRED && s.colony.foodStored >= s.config.eggCost;
+  return (
+    q.hunger < QUEEN_TOO_HUNGRY &&
+    q.energy >= TIRED &&
+    s.colony.foodStored >= s.config.eggCost &&
+    broodHasRoom(s)
+  );
 }
 
 function selfFeed(q: Ant, s: SimState): void {
   if (q.hunger >= QUEEN_SELF_FEED) eatFromColony(q, s.colony, s.config.mealSize);
 }
 
-/** Pone un huevo cerca de la reina, dentro del nido, si las reservas alcanzan. */
+/** Pone un huevo a sus pies si las reservas alcanzan. */
 function layEgg(q: Ant, s: SimState): boolean {
-  if (!s.colony.spendOnEgg(s.config.eggCost)) return false;
-  const { nest } = s.world;
-  const a = s.rng.range(0, Math.PI * 2);
-  const r = s.rng.range(0.3, 1.2);
-  let x = q.x + Math.cos(a) * r;
-  let y = q.y + Math.sin(a) * r;
-  const maxR = nest.radius * 0.75;
-  const d = Math.hypot(x - nest.x, y - nest.y);
-  if (d > maxR) {
-    x = nest.x + ((x - nest.x) / d) * maxR;
-    y = nest.y + ((y - nest.y) / d) * maxR;
-  }
-  const egg = s.addBrood(x, y, 'egg');
+  if (q.layer !== 'underground' || !s.colony.spendOnEgg(s.config.eggCost)) return false;
+  const ug = s.underground;
+  // Un poco desplazado, pero en la misma celda (siempre excavada).
+  const cx = Math.floor(q.x);
+  const cy = Math.floor(q.y);
+  const x = cx + s.rng.range(0.15, 0.85);
+  const y = cy + s.rng.range(0.15, 0.85);
+  const egg = s.addBrood(ug.isDug(cx, cy) ? x : q.x, ug.isDug(cx, cy) ? y : q.y, 'egg');
   s.events.emit('brood:laid', { broodId: egg.id });
   return true;
-}
-
-function drift(q: Ant, s: SimState): void {
-  stayInNest(q, s, CHAMBER, 0.4);
-  wander(q, s.rng, 0.4);
-  moveForward(q, s.world, profile.speed, s.rng);
 }
 
 const lay: StateDef<Ant, SimState> = {
@@ -82,13 +82,14 @@ const lay: StateDef<Ant, SimState> = {
   update(q, s) {
     selfFeed(q, s);
     if (!canLay(q, s)) return QUEEN_STATES.rest;
+    loiterIn(q, s, 'royal', profile.speed);
+    if (!chamberHere(q, s, 'royal')) return null; // todavía llegando a la cámara real
     const c = s.colony;
     c.layProgress += layRatePerTick(s);
-    while (c.layProgress >= 1) {
+    while (c.layProgress >= 1 && broodHasRoom(s)) {
       if (!layEgg(q, s)) break;
       c.layProgress -= 1;
     }
-    drift(q, s);
     return null;
   },
 };
@@ -97,6 +98,7 @@ const rest: StateDef<Ant, SimState> = {
   id: QUEEN_STATES.rest,
   update(q, s) {
     selfFeed(q, s);
+    if (!chamberHere(q, s, 'royal')) loiterIn(q, s, 'royal', profile.speed);
     q.energy = Math.min(1, q.energy + profile.energyRecovery);
     if (q.energy >= RESTED && canLay(q, s)) return QUEEN_STATES.lay;
     return null;

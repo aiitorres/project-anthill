@@ -14,3 +14,8 @@ export function controlledSim(overrides: ConfigOverrides = {}, world = emptyWorl
     { world, spawnInitialAnts: false },
   );
 }
+
+/** Punto subterráneo dentro de la primera cámara completa del tipo. */
+export function inChamber(sim: Simulation, kind: 'royal' | 'brood' | 'storage' | 'rest' | 'waste', fraction = 0.3) {
+  return sim.chamberPoint(kind, fraction);
+}

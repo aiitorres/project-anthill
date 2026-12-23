@@ -1,26 +1,33 @@
 import { EventBus } from '../core/events.ts';
 import { Rng } from '../core/rng.ts';
-import { createAnt, type Ant } from '../entities/Ant.ts';
+import { createAnt, type Ant, type Layer } from '../entities/Ant.ts';
 import { createBrood, stageDuration, type Brood, type BroodStage } from '../entities/Brood.ts';
 import type { Caste } from '../entities/castes.ts';
 import { Colony } from '../entities/Colony.ts';
+import { createCorpse, type Corpse } from '../entities/Corpse.ts';
+import { buildInitialNest } from '../ecosystem/nestPlanner.ts';
+import type { ChamberKind, Underground } from '../ecosystem/Underground.ts';
 import { PheromoneField, type PheromoneMap } from '../ecosystem/PheromoneField.ts';
 import type { World } from '../ecosystem/World.ts';
 import { generateWorld } from '../ecosystem/worldgen.ts';
 import { StatsRecorder } from '../stats/StatsRecorder.ts';
 import { BehaviorSystem } from '../systems/BehaviorSystem.ts';
 import { BroodSystem } from '../systems/BroodSystem.ts';
+import { CorpseSystem } from '../systems/CorpseSystem.ts';
 import { FoodRegrowthSystem } from '../systems/FoodRegrowthSystem.ts';
 import { MetabolismSystem } from '../systems/MetabolismSystem.ts';
 import { MortalitySystem } from '../systems/MortalitySystem.ts';
+import { emptyNestStatus, NestSystem } from '../systems/NestSystem.ts';
 import { PheromoneSystem } from '../systems/PheromoneSystem.ts';
 import { StatsSystem, takeSample } from '../systems/StatsSystem.ts';
 import { makeConfig, type ConfigOverrides, type SimConfig } from './config.ts';
-import type { SimEvents, SimState, System } from './SimState.ts';
+import type { NestStatus, SimEvents, SimState, System } from './SimState.ts';
 
 export interface SimulationOptions {
   /** Sustituye la generación procedural (útil en pruebas). */
   world?: World;
+  /** Sustituye el hormiguero inicial (útil en pruebas). */
+  underground?: Underground;
   /** Si es false, no se crea la colonia inicial (reina, adultas ni cría). */
   spawnInitialAnts?: boolean;
 }
@@ -30,7 +37,7 @@ export interface SimulationOptions {
  * igual en el navegador, en Node (pruebas) y en scripts headless.
  *
  * Orden del pipeline por tick:
- *   behavior → metabolism → brood → mortality → pheromones → foodRegrowth → stats
+ *   nest → behavior → metabolism → brood → mortality → corpses → pheromones → foodRegrowth → stats
  */
 export class Simulation implements SimState {
   readonly config: SimConfig;
@@ -40,12 +47,16 @@ export class Simulation implements SimState {
   readonly pheromones: PheromoneMap;
   readonly colony: Colony;
   readonly stats: StatsRecorder;
+  readonly underground: Underground;
   readonly systems: readonly System[];
   ants: Ant[] = [];
   brood: Brood[] = [];
+  corpses: Corpse[] = [];
+  nestStatus: NestStatus = emptyNestStatus();
   tick = 0;
   private nextAntId = 1;
   private nextBroodId = 1;
+  private nextCorpseId = 1;
 
   constructor(overrides: ConfigOverrides = {}, options: SimulationOptions = {}) {
     this.config = makeConfig(overrides);
@@ -56,28 +67,40 @@ export class Simulation implements SimState {
       home: new PheromoneField(w, h, this.config.pheromones.home),
       food: new PheromoneField(w, h, this.config.pheromones.food),
     };
+    this.underground = options.underground ?? buildInitialNest(this.config, this.rng);
     this.colony = new Colony(1, this.world.nest, this.config.initialColonyFood);
     this.stats = new StatsRecorder(this.config.statsMaxSamples, this.config.statsSampleInterval);
+    const nestSystem = new NestSystem();
     this.systems = [
+      nestSystem,
       new BehaviorSystem(),
       new MetabolismSystem(),
       new BroodSystem(),
       new MortalitySystem(),
+      new CorpseSystem(),
       new PheromoneSystem(),
       new FoodRegrowthSystem(),
       new StatsSystem(),
     ];
 
+    nestSystem.update(this); // capacidades y demanda válidas antes del primer tick
     if (options.spawnInitialAnts !== false) this.foundColony();
     this.stats.record(takeSample(this));
   }
 
-  /** Colonia inicial: reina en el centro del nido, adultas y algo de cría. */
+  /**
+   * Colonia inicial: reina en la cámara real, nodrizas y cría en la cámara
+   * de cría, obreras y exploradoras en el nido de superficie.
+   */
   private foundColony(): void {
     const c = this.config;
-    this.spawnQueen(this.world.nest.x, this.world.nest.y);
+    const royal = this.chamberPoint('royal', 0.3);
+    this.spawnQueen(royal.x, royal.y);
     for (let i = 0; i < c.initialWorkers; i++) this.spawnAtNest('worker');
-    for (let i = 0; i < c.initialNurses; i++) this.spawnAtNest('nurse');
+    for (let i = 0; i < c.initialNurses; i++) {
+      const p = this.chamberPoint('brood', 0.7);
+      this.spawnAnt('nurse', p.x, p.y, false, 'underground');
+    }
     for (let i = 0; i < c.initialScouts; i++) this.spawnAtNest('scout');
     const brood: [BroodStage, number][] = [
       ['egg', c.initialEggs],
@@ -86,23 +109,24 @@ export class Simulation implements SimState {
     ];
     for (const [stage, n] of brood) {
       for (let i = 0; i < n; i++) {
-        const p = this.randomNestPoint(0.7);
+        const p = this.chamberPoint('brood', 0.8);
         const b = this.addBrood(p.x, p.y, stage);
         b.stageTicks = this.rng.int(0, stageDuration(stage, c));
       }
     }
   }
 
-  /** Crea la reina y la registra en la colonia. */
+  /** Crea la reina (bajo tierra) y la registra en la colonia. */
   spawnQueen(x: number, y: number): Ant {
-    const queen = this.spawnAnt('queen', x, y);
+    const queen = this.spawnAnt('queen', x, y, false, 'underground');
     this.colony.queenId = queen.id;
     return queen;
   }
 
   /** Crea una hormiga en (x, y). Las iniciales no cuentan como nacimientos. */
-  spawnAnt(caste: Caste, x: number, y: number, countAsBirth = false): Ant {
+  spawnAnt(caste: Caste, x: number, y: number, countAsBirth = false, layer: Layer = 'surface'): Ant {
     const ant = createAnt(this.nextAntId++, this.colony.id, caste, x, y, this.rng, this.config.lifespanScale);
+    ant.layer = layer;
     ant.knownNestFood = this.colony.foodStored;
     this.ants.push(ant);
     if (countAsBirth) {
@@ -121,6 +145,29 @@ export class Simulation implements SimState {
     const b = createBrood(this.nextBroodId++, this.colony.id, x, y, stage);
     this.brood.push(b);
     return b;
+  }
+
+  addCorpse(of: Corpse['of'], layer: Layer, x: number, y: number): Corpse {
+    const c = createCorpse(this.nextCorpseId++, of, layer, x, y);
+    this.corpses.push(c);
+    return c;
+  }
+
+  /**
+   * Punto aleatorio (subterráneo) dentro de la primera cámara completa del
+   * tipo, a una fracción de su radio del centro. Siempre en celda excavada.
+   */
+  chamberPoint(kind: ChamberKind, fraction: number): { x: number; y: number } {
+    const ch = this.underground.completeChambers(kind)[0];
+    if (!ch) throw new Error(`No hay cámara completa de tipo ${kind}`);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const a = this.rng.range(0, Math.PI * 2);
+      const r = this.rng.range(0, ch.radius * fraction);
+      const x = ch.cx + Math.cos(a) * r;
+      const y = ch.cy + Math.sin(a) * r;
+      if (!this.underground.isBlocked(x, y)) return { x, y };
+    }
+    return { x: ch.cx, y: ch.cy };
   }
 
   private randomNestPoint(fraction: number): { x: number; y: number } {
@@ -149,6 +196,10 @@ export class Simulation implements SimState {
     return this.brood.find((b) => b.id === id);
   }
 
+  findCorpse(id: number): Corpse | undefined {
+    return this.corpses.find((c) => c.id === id);
+  }
+
   /** La reina viva, si la hay. */
   queen(): Ant | undefined {
     const id = this.colony.queenId;
@@ -169,6 +220,9 @@ export class Simulation implements SimState {
     for (const b of this.brood) {
       hb = (hb * 31 + b.id + b.stageTicks * 3 + Math.round(b.hunger * 1000)) | 0;
     }
-    return `${this.tick}:${this.ants.length}:${this.brood.length}:${this.colony.foodStored.toFixed(4)}:${h}:${hb}:${this.rng.getState()}`;
+    return (
+      `${this.tick}:${this.ants.length}:${this.brood.length}:${this.corpses.length}:` +
+      `${this.underground.version}:${this.colony.foodStored.toFixed(4)}:${h}:${hb}:${this.rng.getState()}`
+    );
   }
 }

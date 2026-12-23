@@ -1,4 +1,4 @@
-import { nextStage, stageDuration, type Brood } from '../entities/Brood.ts';
+import { nextStage, stageDuration, type Brood, type BroodDeathCause } from '../entities/Brood.ts';
 import { allocateCaste, type Census } from '../entities/reproduction.ts';
 import type { SimState, System } from '../sim/SimState.ts';
 
@@ -30,6 +30,8 @@ export function takeCensus(s: SimState): Census {
  *   pierden salud y NO crecen; si la salud llega a 0, mueren.
  * - Al completar la etapa de pupa, eclosiona una adulta cuya casta se decide
  *   según las necesidades de la colonia (umbrales de respuesta).
+ * - Higiene: cada cadáver sin retirar en la misma cámara daña a la cría
+ *   (`corpseContaminationDamage` por tick). Por eso se retiran los cadáveres.
  */
 export class BroodSystem implements System {
   readonly name = 'brood';
@@ -39,17 +41,31 @@ export class BroodSystem implements System {
     const cfg = s.config;
     let census: Census | null = null;
     let removed = false;
+    const contamination = this.corpsesPerChamber(s);
 
     for (const b of s.brood) {
       if (!b.alive) continue;
       b.age++;
+
+      if (contamination.size > 0) {
+        const ch = s.underground.chamberAt(b.x, b.y);
+        const n = ch ? (contamination.get(ch.id) ?? 0) : 0;
+        if (n > 0) {
+          b.health -= n * cfg.corpseContaminationDamage;
+          if (b.health <= 0) {
+            this.kill(s, b, 'contamination');
+            removed = true;
+            continue;
+          }
+        }
+      }
 
       if (b.stage === 'larva') {
         b.hunger = Math.min(1, b.hunger + cfg.larvaHungerRate);
         if (b.hunger >= 1) b.health -= cfg.larvaStarvationDamage;
         else if (b.hunger < 0.5 && b.health > 0) b.health = Math.min(1, b.health + cfg.healthRegen);
         if (b.health <= 0) {
-          this.kill(s, b);
+          this.kill(s, b, 'starvation');
           removed = true;
           continue;
         }
@@ -71,7 +87,7 @@ export class BroodSystem implements System {
       // Eclosión: la pupa se convierte en adulta.
       census ??= takeCensus(s);
       const caste = allocateCaste(census, cfg, s.rng);
-      const ant = s.spawnAnt(caste, b.x, b.y, true);
+      const ant = s.spawnAnt(caste, b.x, b.y, true, 'underground');
       census.adults++;
       if (caste === 'nurse') census.nurses++;
       else if (caste === 'scout') census.scouts++;
@@ -83,10 +99,22 @@ export class BroodSystem implements System {
     if (removed) s.brood = s.brood.filter((b) => b.alive);
   }
 
-  private kill(s: SimState, b: Brood): void {
+  private kill(s: SimState, b: Brood, cause: BroodDeathCause): void {
     b.alive = false;
-    b.deathCause = 'starvation';
+    b.deathCause = cause;
     s.colony.broodDeaths[b.stage]++;
-    s.events.emit('brood:died', { broodId: b.id, stage: b.stage, cause: 'starvation' });
+    if (b.stage === 'larva') s.addCorpse('larva', 'underground', b.x, b.y);
+    s.events.emit('brood:died', { broodId: b.id, stage: b.stage, cause });
+  }
+
+  /** Cadáveres sin retirar por cámara (id → cantidad). */
+  private corpsesPerChamber(s: SimState): Map<number, number> {
+    const out = new Map<number, number>();
+    for (const c of s.corpses) {
+      if (c.inWaste || c.carriedBy !== null || c.layer !== 'underground') continue;
+      const ch = s.underground.chamberAt(c.x, c.y);
+      if (ch) out.set(ch.id, (out.get(ch.id) ?? 0) + 1);
+    }
+    return out;
   }
 }

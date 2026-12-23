@@ -2,7 +2,8 @@ import type { Ant } from '../../entities/Ant.ts';
 import { getCasteProfile } from '../../entities/castes.ts';
 import { eatFromWorld } from '../../entities/metabolism.ts';
 import type { SimState } from '../../sim/SimState.ts';
-import { eatAtNest, HUNGRY, makeRestState, navigateHome, needsInterrupt, TIRED } from '../common.ts';
+import { HUNGRY, makeGoHomeToEat, makeRestState, navigateHome, needsInterrupt, TIRED } from '../common.ts';
+import { travel } from '../nestNav.ts';
 import { StateMachine, type StateDef } from '../StateMachine.ts';
 import { layTrail, moveForward, steerByField, turnAround, wander } from '../steering.ts';
 
@@ -10,7 +11,7 @@ import { layTrail, moveForward, steerByField, turnAround, wander } from '../stee
  * Comportamiento de EXPLORADORA. No carga comida: descubre fuentes nuevas
  * y las marca para reclutar obreras.
  *
- *  scout ── fuente SIN rastro de comida ──► report ── llega al nido ──► scout
+ *  scout ── fuente SIN rastro de comida ──► report ── llega al nido ──► scout (o a comer)
  *    │  (marca la fuente con feromona)        (deja rastro de comida reforzado)
  *    └── necesidades ──► rest / goHomeToEat
  *
@@ -51,9 +52,14 @@ const scout: StateDef<Ant, SimState> = {
     ant.target = null;
   },
   update(ant, s) {
-    eatIfHungryOnFood(ant, s);
     const interrupt = needsInterrupt(ant, s);
     if (interrupt) return interrupt;
+    if (ant.layer === 'underground') {
+      // Recién eclosionada o tras comer: sale a la superficie.
+      travel(ant, s, { to: 'surface' }, profile.speed);
+      return null;
+    }
+    eatIfHungryOnFood(ant, s);
     if (s.world.isInNest(ant.x, ant.y)) ant.trailBudget = 1;
 
     if ((ant.stateTicks + ant.id) % FOOD_SCAN_PERIOD === 0) {
@@ -82,10 +88,11 @@ const report: StateDef<Ant, SimState> = {
   update(ant, s) {
     if (ant.energy < TIRED) return SCOUT_STATES.rest;
     if (s.world.isInNest(ant.x, ant.y)) {
-      eatAtNest(ant, s);
+      // Aviso entregado: el rastro reforzado ya llega hasta el nido.
+      ant.target = null;
       ant.trailBudget = 1;
       turnAround(ant, s.rng);
-      return SCOUT_STATES.scout;
+      return ant.hunger >= HUNGRY ? SCOUT_STATES.goHomeToEat : SCOUT_STATES.scout;
     }
     eatIfHungryOnFood(ant, s);
     navigateHome(ant, s, profile.speed);
@@ -94,29 +101,14 @@ const report: StateDef<Ant, SimState> = {
   },
 };
 
-const goHomeToEat: StateDef<Ant, SimState> = {
-  id: SCOUT_STATES.goHomeToEat,
-  enter(ant, s) {
-    ant.target = { x: s.world.nest.x, y: s.world.nest.y, kind: 'nest' };
+const goHomeToEat = makeGoHomeToEat(
+  profile,
+  () => SCOUT_STATES.scout,
+  (ant, s) => {
+    eatIfHungryOnFood(ant, s);
+    return ant.hunger < HUNGRY ? SCOUT_STATES.scout : null;
   },
-  update(ant, s) {
-    if (ant.energy < TIRED) return SCOUT_STATES.rest;
-    if (s.world.foodAt(ant.x, ant.y) > 0) {
-      eatIfHungryOnFood(ant, s);
-      return SCOUT_STATES.scout;
-    }
-    if (s.world.isInNest(ant.x, ant.y)) {
-      eatAtNest(ant, s);
-      turnAround(ant, s.rng);
-      return SCOUT_STATES.scout;
-    }
-    navigateHome(ant, s, profile.speed);
-    return null;
-  },
-  exit(ant) {
-    ant.target = null;
-  },
-};
+);
 
 /** Si descansó a mitad de un aviso, lo retoma (conserva el objetivo 'food'). */
 const rest = makeRestState(profile, (ant) => (ant.target?.kind === 'food' ? SCOUT_STATES.report : SCOUT_STATES.scout));

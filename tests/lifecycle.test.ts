@@ -14,7 +14,7 @@ import {
 } from '../src/entities/reproduction.ts';
 import { makeConfig, type ConfigOverrides } from '../src/sim/config.ts';
 import { Simulation } from '../src/sim/Simulation.ts';
-import { controlledSim } from './helpers.ts';
+import { controlledSim, inChamber } from './helpers.ts';
 
 /** Ciclo de vida acelerado para pruebas de varias generaciones. */
 const FAST_LIFE: ConfigOverrides = {
@@ -30,6 +30,11 @@ const FAST_LIFE: ConfigOverrides = {
   queenMaxEggsPerDay: 20,
 };
 
+function spawnQueenInRoyal(sim: Simulation) {
+  const p = inChamber(sim, 'royal');
+  return sim.spawnQueen(p.x, p.y);
+}
+
 describe('Cría: desarrollo', () => {
   it('un huevo pasa por larva y pupa y eclosiona como adulta (nacimiento)', () => {
     const sim = controlledSim({ eggTicks: 10, larvaTicks: 20, pupaTicks: 10 });
@@ -37,20 +42,23 @@ describe('Cría: desarrollo', () => {
     const eclosed: string[] = [];
     sim.events.on('brood:stage', (e) => stages.push(e.stage));
     sim.events.on('brood:eclosed', (e) => eclosed.push(e.caste));
-    sim.addBrood(30, 20, 'egg');
+    const p = inChamber(sim, 'brood');
+    sim.addBrood(p.x, p.y, 'egg');
     sim.step(45);
     assert.deepEqual(stages, ['larva', 'pupa']);
     assert.equal(eclosed.length, 1);
     assert.equal(sim.brood.length, 0);
     assert.equal(sim.ants.length, 1);
     assert.equal(sim.colony.births, 1);
+    assert.equal(sim.ants[0]!.layer, 'underground', 'la adulta nace bajo tierra');
   });
 
   it('una larva sin alimentar deja de crecer y muere de hambre', () => {
     const sim = controlledSim({ larvaHungerRate: 0.01, larvaStarvationDamage: 0.05, larvaTicks: 1e6 });
     const died: string[] = [];
     sim.events.on('brood:died', (e) => died.push(`${e.stage}:${e.cause}`));
-    const larva = sim.addBrood(30, 20, 'larva');
+    const p = inChamber(sim, 'brood');
+    const larva = sim.addBrood(p.x, p.y, 'larva');
     sim.step(81); // ~80 ticks hasta hambre 1
     const frozenAt = larva.stageTicks;
     sim.step(5);
@@ -63,8 +71,9 @@ describe('Cría: desarrollo', () => {
 
   it('huevos y pupas no tienen hambre', () => {
     const sim = controlledSim({ eggTicks: 1e6, pupaTicks: 1e6 });
-    const egg = sim.addBrood(30, 20, 'egg');
-    const pupa = sim.addBrood(31, 20, 'pupa');
+    const p = inChamber(sim, 'brood');
+    const egg = sim.addBrood(p.x, p.y, 'egg');
+    const pupa = sim.addBrood(p.x, p.y, 'pupa');
     sim.step(500);
     assert.equal(egg.hunger, 0);
     assert.equal(pupa.hunger, 0);
@@ -85,7 +94,7 @@ describe('Reina', () => {
 
   it('pone huevos gastando reservas', () => {
     const sim = controlledSim({ initialColonyFood: 100, queenMaxEggsPerDay: 180 }); // 0.1 huevos/tick
-    const q = sim.spawnQueen(30, 20);
+    const q = spawnQueenInRoyal(sim);
     q.hunger = 0;
     const laid: number[] = [];
     sim.events.on('brood:laid', (e) => laid.push(e.broodId));
@@ -95,13 +104,15 @@ describe('Reina', () => {
     assert.equal(laid.length, c.eggsLaid);
     assert.equal(sim.brood.length, c.eggsLaid);
     assert.ok(Math.abs(c.eggInvestment - c.eggsLaid * sim.config.eggCost) < 1e-9);
-    for (const b of sim.brood) assert.ok(sim.world.isInNest(b.x, b.y), 'los huevos quedan dentro del nido');
-    assert.ok(sim.world.isInNest(q.x, q.y), 'la reina no sale del nido');
+    for (const b of sim.brood) {
+      assert.equal(sim.underground.chamberAt(b.x, b.y)?.kind, 'royal', 'los huevos se ponen en la cámara real');
+    }
+    assert.equal(sim.underground.chamberAt(q.x, q.y)?.kind, 'royal', 'la reina no sale de la cámara real');
   });
 
   it('sin reservas no pone y descansa', () => {
     const sim = controlledSim({ initialColonyFood: 0, queenMaxEggsPerDay: 180 });
-    const q = sim.spawnQueen(30, 20);
+    const q = spawnQueenInRoyal(sim);
     sim.step(300);
     assert.equal(sim.colony.eggsLaid, 0);
     assert.equal(q.state, QUEEN_STATES.rest);
@@ -109,7 +120,7 @@ describe('Reina', () => {
 
   it('con hambre crítica y sin nodrizas come de las reservas', () => {
     const sim = controlledSim({ initialColonyFood: 10 });
-    const q = sim.spawnQueen(30, 20);
+    const q = spawnQueenInRoyal(sim);
     q.hunger = 0.95;
     sim.step(1);
     assert.ok(q.hunger < 0.1);
@@ -118,7 +129,7 @@ describe('Reina', () => {
 
   it('al morir, la colonia queda sin reina y deja de haber puesta', () => {
     const sim = controlledSim({ initialColonyFood: 100, queenMaxEggsPerDay: 180 });
-    const q = sim.spawnQueen(30, 20);
+    const q = spawnQueenInRoyal(sim);
     const events: number[] = [];
     sim.events.on('queen:died', (e) => events.push(e.antId));
     q.health = 0;
@@ -132,44 +143,52 @@ describe('Reina', () => {
 });
 
 describe('Nodriza', () => {
-  it('lleva comida de las reservas a la larva más hambrienta', () => {
+  it('va al almacén por comida y alimenta a la larva más hambrienta', () => {
     const sim = controlledSim({ initialColonyFood: 10 });
-    const larva = sim.addBrood(31, 21, 'larva');
+    const p = inChamber(sim, 'brood');
+    const larva = sim.addBrood(p.x, p.y, 'larva');
     larva.hunger = 0.8;
-    const nurse = sim.spawnAnt('nurse', 29, 19);
+    const n = inChamber(sim, 'brood', 0.7);
+    const nurse = sim.spawnAnt('nurse', n.x, n.y, false, 'underground');
     nurse.hunger = 0;
+    let visitedStorage = false;
     let fedAt = -1;
-    for (let i = 0; i < 200 && fedAt < 0; i++) {
+    for (let i = 0; i < 1500 && fedAt < 0; i++) {
+      if (sim.underground.chamberAt(nurse.x, nurse.y)?.kind === 'storage') visitedStorage = true;
       sim.step();
       if (larva.hunger < 0.2) fedAt = i;
     }
     assert.ok(fedAt >= 0, `hambre de la larva ${larva.hunger}`);
+    assert.ok(visitedStorage, 'la comida sale del almacén');
     assert.ok(sim.colony.careFed.brood > 0);
     assert.ok(larva.fed > 0);
     sim.step(2);
     assert.equal(nurse.carrying, 0, 'no se queda con comida tras alimentar');
-    assert.ok(sim.world.isInNest(nurse.x, nurse.y), 'la nodriza permanece en el nido');
+    assert.equal(nurse.layer, 'underground', 'la nodriza permanece en el hormiguero');
+    assert.ok(Math.abs(sim.colony.foodStored + sim.colony.careFed.brood - 10) < 1e-9, 'lo sobrante vuelve al almacén');
   });
 
   it('alimenta a la reina cuando tiene hambre', () => {
     const sim = controlledSim({ initialColonyFood: 10, queenMaxEggsPerDay: 0 });
-    const q = sim.spawnQueen(30, 20);
-    q.hunger = 0.7;
-    const nurse = sim.spawnAnt('nurse', 31, 21);
+    const q = spawnQueenInRoyal(sim);
+    q.hunger = 0.5; // por encima de QUEEN_FEED_AT, lejos de su umbral para comer sola
+    const n = inChamber(sim, 'brood');
+    const nurse = sim.spawnAnt('nurse', n.x, n.y, false, 'underground');
     nurse.hunger = 0;
-    for (let i = 0; i < 200 && q.hunger > 0.2; i++) sim.step();
+    for (let i = 0; i < 1500 && q.hunger > 0.2; i++) sim.step();
     assert.ok(q.hunger <= 0.2, `hambre de la reina ${q.hunger}`);
-    assert.ok(sim.colony.careFed.queen > 0);
+    assert.ok(sim.colony.careFed.queen > 0, 'la alimentó la nodriza');
   });
 
   it('dos nodrizas no atienden a la misma larva', () => {
     const sim = controlledSim({ initialColonyFood: 10 });
-    const a = sim.addBrood(30, 20, 'larva');
-    const b = sim.addBrood(31, 20, 'larva');
+    const p = inChamber(sim, 'brood');
+    const a = sim.addBrood(p.x, p.y, 'larva');
+    const b = sim.addBrood(p.x, p.y, 'larva');
     a.hunger = 0.9;
     b.hunger = 0.6;
-    const n1 = sim.spawnAnt('nurse', 30, 21);
-    const n2 = sim.spawnAnt('nurse', 30, 21);
+    const n1 = sim.spawnAnt('nurse', p.x, p.y, false, 'underground');
+    const n2 = sim.spawnAnt('nurse', p.x, p.y, false, 'underground');
     n1.target = { x: a.x, y: a.y, kind: 'larva', id: a.id };
     n1.state = NURSE_STATES.feed;
     assert.equal(pickFeedTarget(n2, sim)?.id, b.id);
@@ -177,15 +196,18 @@ describe('Nodriza', () => {
 
   it('si la larva desaparece, devuelve la comida a las reservas', () => {
     const sim = controlledSim({ initialColonyFood: 10 });
-    const larva = sim.addBrood(30, 22, 'larva');
+    const p = inChamber(sim, 'brood');
+    const larva = sim.addBrood(p.x, p.y, 'larva');
     larva.hunger = 1;
-    const nurse = sim.spawnAnt('nurse', 30, 18);
+    const nurse = sim.spawnAnt('nurse', p.x, p.y, false, 'underground');
     nurse.hunger = 0;
     nurse.stateTicks = 3 - (nurse.id % 3) - 1; // fuerza el escaneo en este tick
     nurseBehavior.tick(nurse, sim);
+    assert.equal(nurse.state, NURSE_STATES.fetch);
+    assert.equal(nurse.target?.id, larva.id);
+    for (let i = 0; i < 1000 && nurse.state === NURSE_STATES.fetch; i++) nurseBehavior.tick(nurse, sim);
     assert.equal(nurse.state, NURSE_STATES.feed);
-    assert.ok(nurse.carrying > 0);
-    assert.ok(sim.colony.foodStored < 10);
+    assert.ok(nurse.carrying > 0 && sim.colony.foodStored < 10);
     larva.alive = false;
     sim.brood = [];
     nurseBehavior.tick(nurse, sim);

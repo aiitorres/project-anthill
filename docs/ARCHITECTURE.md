@@ -9,6 +9,7 @@
 | Recursos limitados y renovables | El alimento se conserva (prueba de conservación de masa): solo aparece por reglas de renovación explícitas. |
 | Feromonas que se disipan y responden al ambiente | Campos escalares con evaporación y difusión; multiplicador ambiental conectado al clima en la Fase 4. |
 | Ciclo de vida real | La población solo crece por reproducción: la reina pone huevos con las reservas, las nodrizas crían a las larvas y la casta se decide al eclosionar según lo que necesite la colonia. Sin reina, la colonia se extingue. |
+| Hormiguero subterráneo funcional | El espacio del nido es un recurso: los almacenes limitan las reservas, las cámaras de cría limitan la puesta y la colonia excava cámaras nuevas cuando se llenan. Las hormigas se desplazan de verdad por los túneles. |
 | Crecimiento durante meses | Capas con dependencias en una sola dirección, sistemas enchufables, determinismo para depurar, pruebas por módulo. |
 
 ## 2. Capas y dependencias
@@ -24,7 +25,8 @@
                            │
    ┌─────────────┬─────────┴───┬──────────────┬─────────────┐
    │ systems/    │ behavior/   │ ecosystem/   │ stats/      │
-   │ (tick)      │ (FSM, IA)   │ (mundo, fero)│ (historial) │
+   │ (tick)      │ (FSM, IA,   │ (mundo, fero,│ (historial) │
+   │             │  navegación)│  subsuelo)   │             │
    └──────┬──────┴──────┬──────┴──────┬───────┴─────────────┘
           └─────────────▼─────────────┘
                  entities/  (datos planos: Ant, Brood, Colony, castas; reglas puras)
@@ -41,9 +43,13 @@ Reglas:
 ## 3. Modelo de simulación
 
 - **Tiempo**: paso fijo (tick). 1× = 30 ticks/s. 1 día = 1800 ticks.
-- **Espacio**: rejilla de 200×140 celdas para el terreno, el alimento y las feromonas; las hormigas tienen posición continua.
+- **Espacio**: dos capas.
+  - **Superficie**: rejilla de 200×140 celdas para el terreno, el alimento y las feromonas.
+  - **Subsuelo**: rejilla de 100×60 celdas en corte vertical; la fila 0 es la superficie y la entrada conecta con el nido de superficie.
+  
+  Cada hormiga tiene `layer` (`surface` o `underground`) y una posición continua en las coordenadas de esa capa.
 - **Pipeline por tick** (orden fijo y determinista):
-  `behavior → metabolism → brood → mortality → pheromones → foodRegrowth → stats`
+  `nest → behavior → metabolism → brood → mortality → corpses → pheromones → foodRegrowth → stats`
 - **Determinismo**: toda la aleatoriedad pasa por `Rng` con semilla. Con la misma semilla se obtiene el mismo resultado (hay una prueba que lo comprueba).
 - **Eventos**: `EventBus` tipado (`ant:born`, `ant:died`, `food:delivered`, `food:discovered`, `brood:laid`, `brood:stage`, `brood:eclosed`, `brood:died`, `queen:died`, `colony:extinct`…) para desacoplar estadísticas, registros y UI.
 
@@ -62,11 +68,38 @@ Reglas:
 - **Asignación de casta** (`reproduction.ts → allocateCaste`): usa un modelo de umbral de respuesta, P = s² / (s² + θ²). El estímulo `s` es el déficit de nodrizas (larvas / `nurseBroodRatio`) o de exploradoras (`scoutFraction` de los adultos, el doble si las reservas por adulto son bajas). Si ninguna tarea responde, la adulta será obrera.
 - **Contabilidad del alimento** (`Colony`): `take` y `putBack` solo mueven comida entre las reservas y la carga de una hormiga. Cuentan como consumo `withdraw` (adultas que comen de las reservas), `recordFieldMeal` (comer fuera del nido), `recordCare` (lo que dan las nodrizas) y `spendOnEgg`. La prueba de conservación de la comida lo comprueba todo junto.
 
+### Hormiguero subterráneo (Fase 3)
+```
+ superficie ──── nido ─┐ entrada (fila 0)
+ ══════════════════════╪═══════════════════════════
+                       │ pozo
+            Almacén ───┤          Residuos
+                       ├──── Cría
+       Descanso ───────┤
+                     Real
+```
+- **Rejilla** (`ecosystem/Underground.ts`): cada celda es tierra, roca o excavada. `chamberOf` asigna celdas a cámaras, `plannedFor` marca las celdas planificadas sin excavar y `digProgress` guarda el trabajo acumulado.
+- **Cámaras** (`Chamber`): disco de celdas más un túnel de acceso. Tipos: `royal`, `brood`, `storage`, `rest` y `waste`. Una cámara es utilizable (`complete`) cuando se han excavado todas sus celdas, túnel incluido.
+- **Navegación** (`behavior/nestNav.ts`):
+  - Campos de distancia (BFS en 4-vecindad sobre celdas excavadas), con caché por destino que se invalida al excavar (`Underground.version`).
+  - `travel(ant, s, dest)` cambia de capa cuando hace falta: en superficie usa `navigateHome` hasta el nido y entra; bajo tierra sigue el campo hacia el destino; para salir sigue el campo de la entrada.
+  - El paso hacia el centro de una celda vecina nunca pisa tierra, porque la unión de dos celdas vecinas es un rectángulo.
+- **Planificador** (`ecosystem/nestPlanner.ts`, funciones puras):
+  - `buildInitialNest`: pozo, cámara real, una cámara de cría y un almacén ya excavados; descanso y residuos quedan planificados.
+  - `chambersNeeded`: decide qué cámaras faltan según la ocupación (umbral del 75 %, sin repetir planes en curso). Los almacenes solo se amplían hasta `storagePerAdult` por adulto, para no excavar sin fin cuando sobra comida.
+  - `chooseSite`: busca, dentro de la franja de profundidad de cada tipo, un hueco que no se solape con otras cámaras y elige el que tiene el túnel más corto. `planTunnel` traza ese túnel con un BFS por tierra libre que rodea la roca.
+- **NestSystem** (primer sistema de cada tick): actualiza las capacidades (`colony.storageCapacity`), planifica cada `nestPlanInterval` ticks y publica en `SimState.nestStatus` la demanda de tareas: el frente de excavación, las excavadoras deseadas y los cadáveres pendientes. Las obreras la leen para decidir.
+- **Tareas de obrera**: `store` (guardar en el almacén; si está lleno, esperar con la carga), `idle` (reserva en el nido cuando los almacenes están llenos), `dig` y `haulSoil` (excavar una celda del frente y sacar la tierra), y `undertake` y `haulCorpse` (llevar cadáveres a residuos). El reclutamiento (`recruitTask`) usa el mismo umbral de respuesta que la asignación de casta.
+- **Cadáveres** (`entities/Corpse.ts`, `CorpseSystem`): cada muerte deja uno, que se descompone tras `corpseDecayTicks`. Los que están dentro del nido contaminan a la cría de su cámara (`corpseContaminationDamage`), y por eso se retiran.
+- **Regulación que emerge del espacio**: almacenes llenos → las obreras se quedan en reserva y no forrajean; las reservas están acotadas → la puesta se ajusta; cría sin sitio → la reina no pone → se excava una cámara de cría.
+
 ### Comportamiento (IA)
 - `StateMachine` genérica **sin estado propio**: el estado vive en la entidad (`ant.state`, `ant.stateTicks`), así que una sola instancia sirve a toda una casta y el estado se puede serializar.
 - Cada casta tiene su archivo en `behavior/castes/` (`queen`, `worker`, `nurse` y `scout`) y se registra en `behavior/registry.ts`.
 - `behavior/steering.ts` reúne las primitivas compartidas: sensores de feromona (3 antenas), giro hacia un objetivo, deambular, locomoción con rodeo de obstáculos y depósito de rastro.
-- `behavior/common.ts` reúne lo que comparten las castas: umbrales fisiológicos, `needsInterrupt`, `navigateHome`, `eatAtNest`, el estado `rest` (`makeRestState`) y `stayInNest` para las castas que trabajan dentro del nido. Los ids de estado compartidos (`rest`, `goHomeToEat`) significan lo mismo en todas las castas.
+- `behavior/common.ts` reúne lo que comparten las castas: umbrales fisiológicos, `needsInterrupt`, comer en el almacén (`eatAtStores`, `makeGoHomeToEat`), el descanso con bonificación en cámara (`makeRestState`) y el reclutamiento para tareas (`recruitTask`). Los ids de estado compartidos (`rest`, `goHomeToEat`) significan lo mismo en todas las castas.
+- `behavior/nestNav.ts`: navegación entre capas y dentro del hormiguero (`travel`, `followField`, `loiterIn`, `navigateHome`).
+- Las cargas que no son comida (tierra, cadáver, huevo) van en `ant.cargo`. La comida sigue en `ant.carrying`, que es lo que cuenta la conservación de masa.
 - Las necesidades fisiológicas (energía y hambre) interrumpen la tarea en curso mediante `needsInterrupt`.
 
 ### Feromonas
@@ -94,12 +127,12 @@ index.html
 src/
   core/        rng, math, events                 (base, sin dependencias)
   sim/         config, SimState (contratos), Simulation (composición)
-  entities/    Ant, Brood, Colony, castes, metabolism, reproduction
-  behavior/    StateMachine, steering, common, registry, castes/<casta>.ts
-  ecosystem/   World, PheromoneField, worldgen
+  entities/    Ant, Brood, Corpse, Colony, castes, metabolism, reproduction
+  behavior/    StateMachine, steering, nestNav, common, registry, castes/<casta>.ts
+  ecosystem/   World, PheromoneField, worldgen, Underground, nestPlanner
   systems/     un archivo por sistema del pipeline
   stats/       StatsRecorder
-  ui/          App, SimRunner, theme, dom, render/, panels/ (Stats, Queen, Inspector, Controls), charts/, styles.css
+  ui/          App, SimRunner, theme, dom, render/ (Surface, Underground), panels/ (Stats, Queen, Nest, Inspector, Controls), charts/, styles.css
 tests/         *.test.ts (node:test)
 scripts/       dev-server, build, headless-run, ui-smoke
 docs/          documentación técnica
@@ -109,4 +142,6 @@ docs/          documentación técnica
 
 - **Nueva casta**: perfil en `entities/castes.ts`, FSM en `behavior/castes/<casta>.ts`, registro en `behavior/registry.ts`, colores de sus estados en `ui/theme.ts` y pruebas en `tests/`. Para que pueda nacer, hay que añadir su demanda a `casteDemand` y `allocateCaste`.
 - **Nuevo sistema**: clase que implementa `System` en `systems/`, insertada en el pipeline de `Simulation` en el punto adecuado.
+- **Nuevo tipo de cámara**: añadirlo a `ChamberKind`, su franja de profundidad en `DEPTH_BANDS`, su capacidad por celda en `perCell`, su criterio en `chambersNeeded` y su color en `CHAMBER_COLORS`.
+- **Nueva tarea de obrera**: sus estados en `castes/worker.ts`, su demanda en `NestStatus` (que calcula `NestSystem`) y su rama en `recruitTask`.
 - **Nuevo campo de feromona**: añadir el tipo a `PheromoneKind`, sus parámetros en `config.pheromones` y su creación en `Simulation`. `PheromoneSystem` lo procesa automáticamente.

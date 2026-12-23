@@ -4,9 +4,12 @@ import { ControlsBar } from './panels/ControlsBar.ts';
 import { InspectorPanel } from './panels/InspectorPanel.ts';
 import { StatsPanel } from './panels/StatsPanel.ts';
 import { SurfaceRenderer } from './render/SurfaceRenderer.ts';
+import { UndergroundRenderer } from './render/UndergroundRenderer.ts';
 import { SimRunner, SPEEDS } from './SimRunner.ts';
 
 const PANEL_REFRESH_MS = 250;
+
+export type View = 'surface' | 'underground';
 
 /**
  * Composición de la interfaz: crea la simulación, el bucle de animación y
@@ -16,6 +19,10 @@ export class App {
   private sim: Simulation;
   private runner = new SimRunner();
   private renderer: SurfaceRenderer;
+  private underground: UndergroundRenderer;
+  private view: View = 'surface';
+  private viewport: HTMLElement;
+  private tabs = new Map<View, HTMLButtonElement>();
   private controls: ControlsBar;
   private stats = new StatsPanel();
   private inspector = new InspectorPanel();
@@ -40,20 +47,46 @@ export class App {
       toggle('Rastro al nido', 'home', true, (v) => (this.renderer.overlay.homeTrail = v)),
       toggle('Rastro a comida', 'food', true, (v) => (this.renderer.overlay.foodTrail = v)),
     ]);
-    const viewport = h('main', { class: 'viewport' }, [
-      h('div', { class: 'view-tabs' }, [h('span', { class: 'tab active', text: 'Superficie' })]),
+    const tab = (view: View, label: string) => {
+      const b = h('button', { class: 'tab', title: `${label} (V alterna)`, onclick: () => this.setView(view) }, [label]);
+      this.tabs.set(view, b);
+      return b;
+    };
+    this.viewport = h('main', { class: 'viewport' }, [
+      h('div', { class: 'view-tabs' }, [tab('surface', 'Superficie'), tab('underground', 'Subterráneo')]),
       canvas,
       toggles,
     ]);
     this.stats.root.prepend(this.inspector.root);
-    root.append(this.controls.root, h('div', { class: 'layout' }, [viewport, this.stats.root]));
+    root.append(this.controls.root, h('div', { class: 'layout' }, [this.viewport, this.stats.root]));
 
     this.renderer = new SurfaceRenderer(canvas, this.sim);
-    new ResizeObserver(() => this.renderer.resize()).observe(canvas);
+    this.underground = new UndergroundRenderer(canvas, this.sim);
+    new ResizeObserver(() => this.resizeRenderers()).observe(canvas);
     window.addEventListener('keydown', (e) => this.onKey(e));
-    this.renderer.resize();
+    this.setView('surface');
     this.refreshPanels();
     requestAnimationFrame((t) => this.frame(t));
+  }
+
+  setView(view: View): void {
+    this.view = view;
+    for (const [v, b] of this.tabs) b.classList.toggle('active', v === view);
+    this.viewport.classList.toggle('underground', view === 'underground');
+    this.resizeRenderers();
+  }
+
+  get currentView(): View {
+    return this.view;
+  }
+
+  private resizeRenderers(): void {
+    this.renderer.resize();
+    this.underground.resize();
+  }
+
+  private activeRenderer(): SurfaceRenderer | UndergroundRenderer {
+    return this.view === 'surface' ? this.renderer : this.underground;
   }
 
   /** Expuesto para pruebas de humo (window.__anthill). */
@@ -65,7 +98,7 @@ export class App {
     const dt = this.lastFrame ? (now - this.lastFrame) / 1000 : 0;
     this.lastFrame = now;
     this.runner.advance(this.sim, dt, now / 1000);
-    this.renderer.render(this.selectedId);
+    this.activeRenderer().render(this.selectedId);
     if (now - this.lastPanel > PANEL_REFRESH_MS) {
       this.lastPanel = now;
       this.refreshPanels();
@@ -89,17 +122,20 @@ export class App {
   private reset(seed: number): void {
     this.sim = new Simulation({ seed });
     this.renderer.setSimulation(this.sim);
-    this.renderer.resize();
+    this.underground.setSimulation(this.sim);
+    this.resizeRenderers();
     this.selectedId = null;
     this.refreshPanels();
   }
 
   private pick(e: MouseEvent): void {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const p = this.renderer.screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    const p = this.activeRenderer().screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    const layer = this.view;
     let best: number | null = null;
-    let bestD = 2.5 * 2.5;
+    let bestD = layer === 'surface' ? 2.5 * 2.5 : 1.2 * 1.2;
     for (const a of this.sim.ants) {
+      if (a.layer !== layer) continue;
       const d = (a.x - p.x) ** 2 + (a.y - p.y) ** 2;
       if (d < bestD) {
         bestD = d;
@@ -117,6 +153,8 @@ export class App {
       this.runner.togglePause();
     } else if (e.key === 'r' || e.key === 'R') {
       this.reset(this.controls.currentSeed());
+    } else if (e.key === 'v' || e.key === 'V') {
+      this.setView(this.view === 'surface' ? 'underground' : 'surface');
     } else if (e.key === 'Escape') {
       this.selectedId = null;
     } else {

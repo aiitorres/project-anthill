@@ -18,6 +18,14 @@ export interface StatSample {
   broodDeaths: number;
   /** 1 si hay reina viva, 0 si no. */
   queenAlive: number;
+  /** Hormiguero (Fase 3). */
+  storageCapacity: number;
+  chambers: number;
+  /** Celdas excavadas por las obreras. */
+  dugCells: number;
+  corpses: number;
+  /** Adultas bajo tierra. */
+  underground: number;
 }
 
 export type NumericStatKey = {

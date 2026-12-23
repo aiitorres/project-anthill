@@ -30,6 +30,11 @@ export function takeSample(s: SimState): StatSample {
     eggsLaid: s.colony.eggsLaid,
     broodDeaths: s.colony.totalBroodDeaths(),
     queenAlive: s.colony.queenId !== null ? 1 : 0,
+    storageCapacity: s.nestStatus.storageCapacity,
+    chambers: s.underground.chambers.filter((c) => c.complete).length,
+    dugCells: s.colony.soilExcavated,
+    corpses: s.corpses.length,
+    underground: s.ants.filter((a) => a.layer === 'underground').length,
   };
 }
 

@@ -5,6 +5,7 @@ import type { Simulation } from '../../sim/Simulation.ts';
 import { LineChart } from '../charts/LineChart.ts';
 import { fmt, h } from '../dom.ts';
 import { BROOD_COLORS, CASTE_COLORS, stateColor } from '../theme.ts';
+import { NestPanel } from './NestPanel.ts';
 import { QueenPanel } from './QueenPanel.ts';
 
 /** Barra lateral de métricas. Se refresca a baja frecuencia (no por frame). */
@@ -12,6 +13,7 @@ export class StatsPanel {
   readonly root: HTMLElement;
   private els: Record<string, HTMLElement> = {};
   private queen = new QueenPanel();
+  private nest = new NestPanel();
   private broodBox: HTMLElement;
   private castesBox: HTMLElement;
   private activityBox: HTMLElement;
@@ -44,6 +46,7 @@ export class StatsPanel {
         ]),
       ]),
       this.queen.root,
+      this.nest.root,
       card('Cría', [this.broodBox, (this.els.broodSub = h('div', { class: 'metric-sub card-foot', text: ' ' }))]),
       card('Distribución por castas', [this.castesBox]),
       card('Actividad', [this.activityBox]),
@@ -68,15 +71,18 @@ export class StatsPanel {
     const c = sim.colony;
     const carrying = sim.ants.reduce((s, a) => s + a.carrying, 0);
     this.els.population!.textContent = fmt(sim.ants.length);
-    this.els.populationSub!.textContent = `${fmt(carrying, 1)} u. en tránsito`;
+    const below = sim.ants.filter((a) => a.layer === 'underground').length;
+    this.els.populationSub!.textContent = `${below} bajo tierra · ${fmt(carrying, 1)} u. en tránsito`;
     this.els.food!.textContent = fmt(c.foodStored, 1);
-    this.els.foodSub!.textContent = `${fmt(c.foodDelivered, 0)} entregadas · ${fmt(sim.world.totalFood(), 0)} en el mundo`;
+    this.els.foodSub!.textContent =
+      `de ${fmt(c.storageCapacity, 0)} de capacidad · ${fmt(sim.world.totalFood(), 0)} en el mundo`;
     this.els.births!.textContent = fmt(c.births);
     this.els.birthsSub!.textContent = `${fmt(c.eggsLaid)} huevos puestos`;
     this.els.deaths!.textContent = fmt(c.totalDeaths());
     this.els.deathsSub!.textContent = `hambre ${c.deaths.starvation} · vejez ${c.deaths.old_age} · cría ${c.totalBroodDeaths()}`;
 
     this.queen.update(sim);
+    this.nest.update(sim);
     const stages = { egg: 0, larva: 0, pupa: 0 };
     let hungryLarvae = 0;
     for (const b of sim.brood) {

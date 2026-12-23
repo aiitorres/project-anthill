@@ -1,9 +1,11 @@
 import type { EventBus } from '../core/events.ts';
 import type { Rng } from '../core/rng.ts';
-import type { Ant, DeathCause } from '../entities/Ant.ts';
+import type { Ant, DeathCause, Layer } from '../entities/Ant.ts';
 import type { Brood, BroodDeathCause, BroodStage } from '../entities/Brood.ts';
 import type { Caste } from '../entities/castes.ts';
 import type { Colony } from '../entities/Colony.ts';
+import type { Corpse } from '../entities/Corpse.ts';
+import type { ChamberKind, Underground } from '../ecosystem/Underground.ts';
 import type { PheromoneMap } from '../ecosystem/PheromoneField.ts';
 import type { World } from '../ecosystem/World.ts';
 import type { StatsRecorder } from '../stats/StatsRecorder.ts';
@@ -23,6 +25,32 @@ export interface SimEvents {
   'brood:died': { broodId: number; stage: BroodStage; cause: BroodDeathCause };
   'queen:died': { antId: number; cause: DeathCause; age: number };
   'colony:extinct': { tick: number };
+  'nest:planned': { chamberId: number; kind: ChamberKind };
+  'nest:dug': { antId: number; cell: number };
+  'nest:chamberComplete': { chamberId: number; kind: ChamberKind };
+  'corpse:removed': { corpseId: number; antId: number };
+}
+
+/**
+ * Estado del hormiguero calculado por NestSystem al principio de cada tick:
+ * capacidades y demanda de tareas. Los comportamientos lo leen para decidir
+ * (información que en una colonia real circula por contacto y feromonas).
+ */
+export interface NestStatus {
+  storageCapacity: number;
+  broodCapacity: number;
+  restCapacity: number;
+  wasteCapacity: number;
+  /** Celdas que se pueden excavar ya (frente de excavación). */
+  frontier: readonly number[];
+  remainingDigCells: number;
+  diggers: number;
+  wantedDiggers: number;
+  /** Cadáveres dentro del hormiguero pendientes de retirar. */
+  corpsesInNest: number;
+  undertakers: number;
+  wantedUndertakers: number;
+  wasteCorpses: number;
 }
 
 /**
@@ -37,12 +65,17 @@ export interface SimState {
   readonly pheromones: PheromoneMap;
   readonly colony: Colony;
   readonly stats: StatsRecorder;
+  readonly underground: Underground;
   ants: Ant[];
   brood: Brood[];
+  corpses: Corpse[];
+  nestStatus: NestStatus;
   tick: number;
 
   /** Crea una hormiga adulta; `countAsBirth` la cuenta como nacimiento. */
-  spawnAnt(caste: Caste, x: number, y: number, countAsBirth?: boolean): Ant;
+  spawnAnt(caste: Caste, x: number, y: number, countAsBirth?: boolean, layer?: Layer): Ant;
+  addCorpse(of: Corpse['of'], layer: Layer, x: number, y: number): Corpse;
+  findCorpse(id: number): Corpse | undefined;
   /** Crea un individuo de cría (por defecto, un huevo recién puesto). */
   addBrood(x: number, y: number, stage?: BroodStage): Brood;
   findAnt(id: number): Ant | undefined;

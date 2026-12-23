@@ -9,7 +9,8 @@ export type CareRecipient = 'brood' | 'queen';
  * demográficos.
  *
  * Contabilidad del alimento (la prueba de conservación de masa depende de ella):
- *   - `store` / `putBack`: entra a las reservas.
+ *   - `store` / `putBack`: entra a las reservas (`store` respeta la capacidad
+ *     de los almacenes; `putBack` no, porque devuelve lo que ya estaba dentro).
  *   - `take`: sale de las reservas hacia la carga de una hormiga (no se consume).
  *   - `withdraw`, `recordFieldMeal`, `recordCare`, `spendOnEgg`: se consume.
  */
@@ -17,6 +18,8 @@ export class Colony {
   readonly id: number;
   readonly nest: Nest;
   foodStored: number;
+  /** Capacidad de los almacenes completos (la actualiza NestSystem). */
+  storageCapacity = Infinity;
   foodDelivered = 0;
   /** Consumido por adultos directamente de las reservas del nido. */
   foodConsumed = 0;
@@ -42,15 +45,28 @@ export class Colony {
   /** Tick en el que la colonia se extinguió (sin adultos ni cría), o null. */
   extinctAtTick: number | null = null;
 
+  /** Celdas excavadas por las obreras (cargas de tierra sacadas al exterior). */
+  soilExcavated = 0;
+  /** Cadáveres llevados a la cámara de residuos. */
+  corpsesRemoved = 0;
+
   constructor(id: number, nest: Nest, initialFood: number) {
     this.id = id;
     this.nest = nest;
     this.foodStored = initialFood;
   }
 
-  store(amount: number): void {
-    this.foodStored += amount;
-    this.foodDelivered += amount;
+  /** Espacio libre en los almacenes. */
+  storageFree(): number {
+    return Math.max(0, this.storageCapacity - this.foodStored);
+  }
+
+  /** Guarda hasta `amount` según el espacio libre. Devuelve lo guardado. */
+  store(amount: number): number {
+    const accepted = Math.max(0, Math.min(amount, this.storageFree()));
+    this.foodStored += accepted;
+    this.foodDelivered += accepted;
+    return accepted;
   }
 
   /** Retira hasta `amount` de las reservas para comerlo. Devuelve lo retirado. */

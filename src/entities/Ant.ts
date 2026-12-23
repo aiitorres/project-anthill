@@ -2,17 +2,29 @@ import type { Rng } from '../core/rng.ts';
 import { TAU } from '../core/math.ts';
 import { getCasteProfile, type Caste } from './castes.ts';
 
-export type TargetKind = 'food' | 'nest' | 'point' | 'larva' | 'queen';
+export type TargetKind = 'food' | 'nest' | 'point' | 'larva' | 'queen' | 'dig' | 'corpse' | 'egg';
 
 export interface Target {
   x: number;
   y: number;
   kind: TargetKind;
-  /** Id de la entidad objetivo (larva o reina), si lo es. */
+  /** Id de la entidad objetivo (larva, reina, cadáver, huevo) o índice de celda (dig). */
   id?: number;
 }
 
 export type DeathCause = 'starvation' | 'old_age';
+
+/** Capa en la que está la hormiga: sus (x, y) son coordenadas de esa capa. */
+export type Layer = 'surface' | 'underground';
+
+/**
+ * Carga que no es alimento (el alimento va en `carrying` para la
+ * contabilidad de masa): tierra excavada, un cadáver o un huevo.
+ */
+export type Cargo =
+  | { kind: 'soil' }
+  | { kind: 'corpse'; id: number }
+  | { kind: 'brood'; id: number };
 
 /**
  * Datos de una hormiga. Es un objeto plano (serializable): el comportamiento
@@ -37,13 +49,19 @@ export interface Ant {
   state: string;
   stateTicks: number;
 
+  layer: Layer;
   x: number;
   y: number;
   heading: number;
   target: Target | null;
 
+  /** Alimento transportado. */
   carrying: number;
   capacity: number;
+  /** Otra carga (tierra, cadáver, huevo), o null. */
+  cargo: Cargo | null;
+  /** Progreso de la tarea en curso (p. ej. trabajo de excavación). */
+  workTicks: number;
 
   /** Intensidad del rastro que deposita; se recarga en el nido o en la comida. */
   trailBudget: number;
@@ -51,6 +69,8 @@ export interface Ant {
   detourTicks: number;
   /** Última reserva de alimento observada en el nido (memoria local). */
   knownNestFood: number;
+  /** Si vio los almacenes llenos la última vez que estuvo en el nido. */
+  knownStorageFull: boolean;
 
   alive: boolean;
   deathCause: DeathCause | null;
@@ -77,15 +97,19 @@ export function createAnt(
     hunger: rng.range(0, 0.3),
     state: profile.initialState,
     stateTicks: 0,
+    layer: 'surface',
     x,
     y,
     heading: rng.range(0, TAU),
     target: null,
     carrying: 0,
     capacity: profile.capacity,
+    cargo: null,
+    workTicks: 0,
     trailBudget: 1,
     detourTicks: 0,
     knownNestFood: 0,
+    knownStorageFull: false,
     alive: true,
     deathCause: null,
   };

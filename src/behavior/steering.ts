@@ -2,9 +2,13 @@ import { angleDelta, angleTo, TAU, wrapAngle } from '../core/math.ts';
 import type { Rng } from '../core/rng.ts';
 import type { Ant } from '../entities/Ant.ts';
 import type { PheromoneField } from '../ecosystem/PheromoneField.ts';
-import type { World } from '../ecosystem/World.ts';
 
 /** Primitivas de percepción y locomoción compartidas por todas las castas. */
+
+/** Terreno transitable: lo implementan World (superficie) y Underground. */
+export interface Terrain {
+  isBlocked(x: number, y: number): boolean;
+}
 
 export const SENSOR_ANGLE = 0.55;
 export const SENSOR_DISTANCE = 3;
@@ -58,7 +62,7 @@ const PROBE_OFFSETS = [0.45, 0.9, 1.35, 1.8, 2.3, 2.8];
  * pared) y activa un rodeo temporal (`ant.detourTicks`).
  * @returns true si se movió.
  */
-export function moveForward(ant: Ant, world: World, speed: number, rng: Rng): boolean {
+export function moveForward(ant: Ant, world: Terrain, speed: number, rng: Rng): boolean {
   if (ant.detourTicks > 0) ant.detourTicks--;
   if (tryStep(ant, world, ant.heading, speed)) return true;
 
@@ -78,7 +82,7 @@ export function moveForward(ant: Ant, world: World, speed: number, rng: Rng): bo
   return false;
 }
 
-function tryStep(ant: Ant, world: World, heading: number, speed: number): boolean {
+function tryStep(ant: Ant, world: Terrain, heading: number, speed: number): boolean {
   // Se comprueba un poco más adelante del paso para no "rozar" las rocas.
   const look = Math.max(speed, 0.9);
   if (world.isBlocked(ant.x + Math.cos(heading) * look, ant.y + Math.sin(heading) * look)) return false;

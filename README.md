@@ -10,6 +10,11 @@ a las larvas, las exploradoras descubren y marcan comida nueva y las obreras la
 recolectan. Cada adulta recibe su casta al eclosionar, según lo que necesite la
 colonia en ese momento.
 
+Bajo tierra, la colonia excava su hormiguero según lo que necesite: cámara real,
+cámaras de cría, almacenes de capacidad limitada, cámaras de descanso y una zona
+de residuos adonde se llevan los cadáveres. La pestaña "Subterráneo" lo muestra
+en corte vertical.
+
 ## Requisitos
 - Node.js ≥ 23.6 (desarrollado con Node 26). **Sin dependencias**: no hace falta `npm install`.
 
@@ -23,7 +28,7 @@ colonia en ese momento.
 | `node --run check:ui -- captura.png` | Prueba de humo en Chrome real (requiere playwright-core; ver el script) |
 
 ## Controles
-`Espacio` pausa · `1`–`5` velocidad (1×–20×) · `R` reiniciar · clic en una hormiga para inspeccionarla · `Esc` deseleccionar.
+`Espacio` pausa · `1`–`5` velocidad (1×–20×) · `V` alterna superficie / subterráneo · `R` reiniciar · clic en una hormiga para inspeccionarla · `Esc` deseleccionar.
 
 ## Documentación
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): arquitectura, capas y cómo extender.

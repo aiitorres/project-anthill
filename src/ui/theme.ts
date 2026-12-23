@@ -24,8 +24,38 @@ export const STATE_COLORS: Record<string, string> = {
   // Nodriza
   tend: '#6fbf8e',
   feed: '#c3f0b0',
+  // Obrera: hormiguero
+  store: '#f0c36a',
+  idle: '#8a93a3',
+  dig: '#c08a5a',
+  haulSoil: '#a0704a',
+  undertake: '#9aa5b5',
+  haulCorpse: '#b7c0cc',
+  // Nodriza
+  fetch: '#a3d9a0',
+  moveEgg: '#e7f5d0',
   // Reina
   lay: '#c792ea',
+};
+
+/** Vista subterránea. */
+export const UNDERGROUND_COLORS = {
+  sky: '#0b0e12',
+  soilTop: [58, 44, 32] as const,
+  soilBottom: [34, 26, 20] as const,
+  rock: [74, 74, 80] as const,
+  tunnel: [20, 17, 15] as const,
+  planned: 'rgba(224,168,74,0.35)',
+  entrance: '#c9a46b',
+  corpse: '#6b6f78',
+};
+
+export const CHAMBER_COLORS: Record<string, readonly [number, number, number]> = {
+  royal: [64, 40, 78],
+  brood: [40, 58, 40],
+  storage: [70, 54, 22],
+  rest: [28, 40, 60],
+  waste: [62, 72, 60],
 };
 
 export const BROOD_COLORS: Record<string, string> = {

@@ -1,6 +1,6 @@
 import type { Ant } from '../../entities/Ant.ts';
 import type { Simulation } from '../../sim/Simulation.ts';
-import { BROOD_COLORS, CASTE_COLORS, COLORS, stateColor } from '../theme.ts';
+import { CASTE_COLORS, COLORS, stateColor, UNDERGROUND_COLORS } from '../theme.ts';
 
 export interface OverlayOptions {
   homeTrail: boolean;
@@ -10,7 +10,8 @@ export interface OverlayOptions {
 /**
  * Dibuja la vista de superficie en un canvas.
  * Capas: terreno (cacheado) → alimento + feromonas (ImageData por frame) →
- * nido → cría → hormigas → reina → selección. Solo LEE el estado de la simulación.
+ * montículo y nido → cadáveres → hormigas en superficie → selección.
+ * Lo que está bajo tierra se ve en UndergroundRenderer. Solo LEE el estado de la simulación.
  */
 export class SurfaceRenderer {
   readonly canvas: HTMLCanvasElement;
@@ -74,13 +75,14 @@ export class SurfaceRenderer {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.dynamic, 0, 0, width, height);
 
+    this.drawMound();
     this.drawNest();
-    this.drawBrood();
+    this.drawCorpses();
     this.drawAnts();
     this.drawQueen();
     if (selectedId !== null) {
       const ant = sim.findAnt(selectedId);
-      if (ant) this.drawSelection(ant);
+      if (ant && ant.layer === 'surface') this.drawSelection(ant);
     }
   }
 
@@ -173,33 +175,37 @@ export class SurfaceRenderer {
     ctx.fill();
   }
 
-  /** Huevos (pequeños), larvas (grandes, rojizas si pasan hambre) y pupas. */
-  private drawBrood(): void {
+  /** Montículo de tierra excavada alrededor de la entrada (crece con la excavación). */
+  private drawMound(): void {
+    const soil = this.sim.colony.soilExcavated;
+    if (soil <= 0) return;
     const { ctx } = this;
-    const size = { egg: 0.18, larva: 0.3, pupa: 0.28 };
-    for (const stage of ['egg', 'larva', 'pupa'] as const) {
-      ctx.fillStyle = BROOD_COLORS[stage]!;
-      ctx.beginPath();
-      for (const b of this.sim.brood) {
-        if (b.stage !== stage || (stage === 'larva' && b.hunger >= 0.75)) continue;
-        ctx.moveTo(b.x + size[stage], b.y);
-        ctx.arc(b.x, b.y, size[stage], 0, Math.PI * 2);
-      }
-      ctx.fill();
-    }
-    ctx.fillStyle = '#e07a5f';
+    const { nest } = this.sim.world;
+    const r = nest.radius * 1.1 + Math.sqrt(soil) * 0.12;
+    ctx.fillStyle = 'rgba(120,88,58,0.35)';
     ctx.beginPath();
-    for (const b of this.sim.brood) {
-      if (b.stage !== 'larva' || b.hunger < 0.75) continue;
-      ctx.moveTo(b.x + size.larva, b.y);
-      ctx.arc(b.x, b.y, size.larva, 0, Math.PI * 2);
-    }
+    ctx.arc(nest.x, nest.y, r, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  private drawCorpses(): void {
+    const { ctx } = this;
+    ctx.strokeStyle = UNDERGROUND_COLORS.corpse;
+    ctx.lineWidth = 0.2;
+    ctx.beginPath();
+    for (const c of this.sim.corpses) {
+      if (c.layer !== 'surface' || c.carriedBy !== null) continue;
+      ctx.moveTo(c.x - 0.35, c.y - 0.35);
+      ctx.lineTo(c.x + 0.35, c.y + 0.35);
+      ctx.moveTo(c.x + 0.35, c.y - 0.35);
+      ctx.lineTo(c.x - 0.35, c.y + 0.35);
+    }
+    ctx.stroke();
   }
 
   private drawQueen(): void {
     const q = this.sim.queen();
-    if (!q) return;
+    if (!q || q.layer !== 'surface') return;
     const { ctx } = this;
     ctx.fillStyle = 'rgba(199,146,234,0.18)';
     ctx.beginPath();
@@ -221,7 +227,7 @@ export class SurfaceRenderer {
     // Agrupa por color para minimizar cambios de estado del contexto.
     const groups = new Map<string, Ant[]>();
     for (const a of this.sim.ants) {
-      if (a.caste === 'queen') continue; // se dibuja aparte, encima
+      if (a.caste === 'queen' || a.layer !== 'surface') continue; // la reina se dibuja aparte
       const c = stateColor(a.state);
       let g = groups.get(c);
       if (!g) groups.set(c, (g = []));
@@ -243,7 +249,7 @@ export class SurfaceRenderer {
     ctx.fillStyle = `rgb(${COLORS.food.join(',')})`;
     ctx.beginPath();
     for (const a of this.sim.ants) {
-      if (a.carrying <= 0) continue;
+      if (a.carrying <= 0 || a.layer !== 'surface') continue;
       const hx = a.x + Math.cos(a.heading) * 0.7;
       const hy = a.y + Math.sin(a.heading) * 0.7;
       ctx.moveTo(hx + 0.3, hy);

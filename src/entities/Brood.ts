@@ -10,12 +10,14 @@ export const BROOD_LABELS: Record<BroodStage, string> = {
   pupa: 'Pupas',
 };
 
-export type BroodDeathCause = 'starvation';
+export type BroodDeathCause = 'starvation' | 'contamination';
 
 /**
  * Un individuo de la cría (huevo, larva o pupa). Es un objeto plano y
- * serializable, como `Ant`. No se mueve ni tiene FSM: su desarrollo lo
- * gestiona `BroodSystem` y lo alimentan las nodrizas.
+ * serializable, como `Ant`. Vive en el hormiguero subterráneo (sus x, y son
+ * coordenadas del subsuelo). No se mueve por sí mismo ni tiene FSM: su
+ * desarrollo lo gestiona `BroodSystem`, lo alimentan las nodrizas y estas
+ * trasladan los huevos de la cámara real a las cámaras de cría.
  *
  * - Huevo y pupa: no comen; solo se desarrollan.
  * - Larva: tiene hambre; si llega a inanición pierde salud y deja de crecer.
@@ -36,6 +38,8 @@ export interface Brood {
   y: number;
   /** Alimento total recibido (larva). */
   fed: number;
+  /** Id de la nodriza que lo transporta (huevos), o null. */
+  carriedBy: number | null;
   alive: boolean;
   deathCause: BroodDeathCause | null;
 }
@@ -52,6 +56,7 @@ export function createBrood(id: number, colonyId: number, x: number, y: number, 
     x,
     y,
     fed: 0,
+    carriedBy: null,
     alive: true,
     deathCause: null,
   };

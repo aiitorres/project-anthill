@@ -1,54 +1,63 @@
 import type { Ant, Target } from '../../entities/Ant.ts';
 import type { Brood } from '../../entities/Brood.ts';
 import { getCasteProfile } from '../../entities/castes.ts';
-import { eatFromColony } from '../../entities/metabolism.ts';
 import type { SimState } from '../../sim/SimState.ts';
-import { makeRestState, stayInNest, TIRED } from '../common.ts';
+import { HUNGRY, makeGoHomeToEat, makeRestState, TIRED } from '../common.ts';
+import { chamberHere, loiterIn, travel, type Dest } from '../nestNav.ts';
 import { StateMachine, type StateDef } from '../StateMachine.ts';
-import { moveForward, steerToward, wander } from '../steering.ts';
 
 /**
- * Comportamiento de NODRIZA. Trabaja dentro del nido.
+ * Comportamiento de NODRIZA. Trabaja dentro del hormiguero.
  *
- *   tend ── hay larva (o reina) con hambre y reservas ──► feed ── entrega ──► tend
- *     │                                                      (objetivo perdido: devuelve la comida)
- *     └── energía baja ──► rest ──► tend
+ *   tend ── reina o larva con hambre ──► fetch (almacén) ──► feed ──► tend
+ *     │  └─ huevo fuera de las cámaras de cría ──► moveEgg ──────────► tend
+ *     └── necesidades ──► rest / goHomeToEat
  *
- * - tend: patrulla el nido; come de las reservas si tiene hambre. Elige la
- *         reina si tiene hambre, o la larva más hambrienta que no atienda ya
- *         otra nodriza; saca comida de las reservas y la lleva en la boca.
- * - feed: camina hasta el objetivo y le da de comer. Lo que sobra vuelve a
- *         las reservas (el alimento se conserva).
+ * - tend:    espera en una cámara de cría. Elige trabajo: primero la reina si
+ *            tiene hambre, luego la larva más hambrienta que no atienda ya
+ *            otra nodriza; si no, traslada huevos de la cámara real a una
+ *            cámara de cría con sitio.
+ * - fetch:   va al almacén y se llena la boca (hasta su capacidad; no se consume aún).
+ * - feed:    lleva la comida al objetivo y le da de comer; si le sobra,
+ *            sigue con la siguiente larva hambrienta. Lo que queda al final,
+ *            o todo si el objetivo desaparece, vuelve a las reservas.
+ * - moveEgg: recoge el huevo y lo deja en una cámara de cría.
  */
 
 export const NURSE_STATES = {
   tend: 'tend',
+  fetch: 'fetch',
   feed: 'feed',
+  moveEgg: 'moveEgg',
+  goHomeToEat: 'goHomeToEat',
   rest: 'rest',
 } as const;
 
 export const STATE_LABELS: Record<string, string> = {
-  tend: 'Atendiendo el nido',
+  tend: 'Atendiendo la cría',
+  fetch: 'Buscando alimento en el almacén',
   feed: 'Alimentando a la cría',
+  moveEgg: 'Trasladando un huevo',
 };
 
 /** Hambre de la reina a partir de la cual una nodriza la alimenta. */
 export const QUEEN_FEED_AT = 0.4;
 /** Hambre de una larva a partir de la cual se la alimenta. */
 export const LARVA_FEED_AT = 0.25;
-/** Hambre a partir de la cual la nodriza come de las reservas. */
-const NURSE_EAT_AT = 0.5;
 const FEED_REACH = 0.8;
+/** Comida mínima en la boca para seguir alimentando sin volver al almacén. */
+const MIN_LEFTOVER = 0.03;
 const SCAN_PERIOD = 3;
-const FEED_TIMEOUT = 300;
+const JOB_TIMEOUT = 1500;
 
 const profile = getCasteProfile('nurse');
+const BUSY: ReadonlySet<string> = new Set([NURSE_STATES.fetch, NURSE_STATES.feed, NURSE_STATES.moveEgg]);
 
 /** Objetivos que ya está atendiendo otra nodriza (clave `tipo:id`). */
 function claimedTargets(self: Ant, s: SimState): Set<string> {
   const claimed = new Set<string>();
   for (const a of s.ants) {
-    if (a === self || a.caste !== 'nurse' || a.state !== NURSE_STATES.feed || !a.target) continue;
+    if (a === self || a.caste !== 'nurse' || !BUSY.has(a.state) || !a.target) continue;
     claimed.add(`${a.target.kind}:${a.target.id}`);
   }
   return claimed;
@@ -71,12 +80,29 @@ export function pickFeedTarget(self: Ant, s: SimState): Target | null {
   return best ? { x: best.x, y: best.y, kind: 'larva', id: best.id } : null;
 }
 
-/** Entidad viva a la que apunta el objetivo, o null si ya no existe. */
-function resolve(t: Target, s: SimState): { hunger: number; x: number; y: number } | null {
+/** Huevo que hay que llevar a una cámara de cría (si alguna tiene sitio). */
+export function pickEggToMove(self: Ant, s: SimState): Target | null {
+  const ug = s.underground;
+  const broodChambers = ug.completeChambers('brood');
+  if (broodChambers.length === 0) return null;
+  let inBroodChambers = 0;
+  for (const b of s.brood) if (ug.chamberAt(b.x, b.y)?.kind === 'brood') inBroodChambers++;
+  if (inBroodChambers >= s.nestStatus.broodCapacity) return null;
+  const claimed = claimedTargets(self, s);
+  for (const b of s.brood) {
+    if (!b.alive || b.stage !== 'egg' || b.carriedBy !== null || claimed.has(`egg:${b.id}`)) continue;
+    if (ug.chamberAt(b.x, b.y)?.kind === 'brood') continue;
+    return { x: b.x, y: b.y, kind: 'egg', id: b.id };
+  }
+  return null;
+}
+
+/** Entidad viva a la que apunta el objetivo de alimentación, o null. */
+function resolveFeed(t: Target, s: SimState): { hunger: number; x: number; y: number; layer?: string } | null {
   if (t.id === undefined) return null;
   if (t.kind === 'queen') {
     const q = s.findAnt(t.id);
-    return q && q.alive && s.colony.queenId === q.id ? q : null;
+    return q && q.alive && s.colony.queenId === q.id && q.layer === 'underground' ? q : null;
   }
   const b = s.findBrood(t.id);
   return b && b.alive && b.stage === 'larva' ? b : null;
@@ -86,9 +112,19 @@ function mealSizeFor(t: Target, s: SimState): number {
   return t.kind === 'queen' ? s.config.mealSize : s.config.larvaMealSize;
 }
 
+function pointDest(x: number, y: number, s: SimState): Dest {
+  return { to: 'cell', cell: s.underground.cellIndex(x, y), x, y };
+}
+
 function returnLoad(ant: Ant, s: SimState): void {
   s.colony.putBack(ant.carrying);
   ant.carrying = 0;
+}
+
+function needs(ant: Ant): string | null {
+  if (ant.energy < TIRED) return NURSE_STATES.rest;
+  if (ant.hunger >= HUNGRY) return NURSE_STATES.goHomeToEat;
+  return null;
 }
 
 const tend: StateDef<Ant, SimState> = {
@@ -97,26 +133,37 @@ const tend: StateDef<Ant, SimState> = {
     ant.target = null;
   },
   update(ant, s) {
-    if (ant.energy < TIRED) return NURSE_STATES.rest;
-    const inNest = s.world.isInNest(ant.x, ant.y);
-    if (inNest && ant.hunger >= NURSE_EAT_AT) eatFromColony(ant, s.colony, s.config.mealSize);
-
-    if ((ant.stateTicks + ant.id) % SCAN_PERIOD === 0 && s.colony.foodStored > 0) {
-      const t = pickFeedTarget(ant, s);
-      if (t) {
-        const need = resolve(t, s)!.hunger * mealSizeFor(t, s);
-        const load = s.colony.take(Math.min(ant.capacity, need));
-        if (load > 0) {
-          ant.carrying = load;
-          ant.target = t;
-          return NURSE_STATES.feed;
-        }
+    const need = needs(ant);
+    if (need) return need;
+    if (ant.layer === 'underground' && (ant.stateTicks + ant.id) % SCAN_PERIOD === 0) {
+      const feedTarget = s.colony.foodStored > 0 ? pickFeedTarget(ant, s) : null;
+      if (feedTarget) {
+        ant.target = feedTarget;
+        return NURSE_STATES.fetch;
+      }
+      const egg = pickEggToMove(ant, s);
+      if (egg) {
+        ant.target = egg;
+        return NURSE_STATES.moveEgg;
       }
     }
-    stayInNest(ant, s, 0.6, 0.5);
-    wander(ant, s.rng, 0.4);
-    moveForward(ant, s.world, profile.speed * 0.5, s.rng);
+    const kind = s.underground.completeChambers('brood').length > 0 ? 'brood' : 'royal';
+    loiterIn(ant, s, kind, profile.speed);
     return null;
+  },
+};
+
+const fetch: StateDef<Ant, SimState> = {
+  id: NURSE_STATES.fetch,
+  update(ant, s) {
+    const t = ant.target;
+    const recipient = t ? resolveFeed(t, s) : null;
+    if (!t || !recipient || ant.stateTicks > JOB_TIMEOUT) return NURSE_STATES.tend;
+    const r = travel(ant, s, { to: 'chamber', kind: 'storage' }, profile.speed);
+    if (r === 'moving') return null;
+    // Se llena la boca: lo que sobre servirá para la siguiente larva.
+    ant.carrying = s.colony.take(ant.capacity);
+    return ant.carrying > 0 ? NURSE_STATES.feed : NURSE_STATES.tend;
   },
 };
 
@@ -124,24 +171,31 @@ const feed: StateDef<Ant, SimState> = {
   id: NURSE_STATES.feed,
   update(ant, s) {
     const t = ant.target;
-    const recipient = t ? resolve(t, s) : null;
-    if (!t || !recipient || ant.stateTicks > FEED_TIMEOUT) return NURSE_STATES.tend;
+    const recipient = t ? resolveFeed(t, s) : null;
+    if (!t || !recipient || ant.stateTicks > JOB_TIMEOUT) return NURSE_STATES.tend;
     t.x = recipient.x;
     t.y = recipient.y;
-
-    if ((ant.x - t.x) ** 2 + (ant.y - t.y) ** 2 <= FEED_REACH * FEED_REACH) {
-      const meal = mealSizeFor(t, s);
-      const given = Math.min(ant.carrying, recipient.hunger * meal);
-      recipient.hunger = Math.max(0, recipient.hunger - given / meal);
-      ant.carrying -= given;
-      s.colony.recordCare(given, t.kind === 'queen' ? 'queen' : 'brood');
-      if (t.kind === 'larva') s.findBrood(t.id!)!.fed += given;
-      return NURSE_STATES.tend;
+    const near = (ant.x - t.x) ** 2 + (ant.y - t.y) ** 2 <= FEED_REACH * FEED_REACH;
+    if (!near) {
+      if (travel(ant, s, pointDest(t.x, t.y, s), profile.speed) === 'unreachable') return NURSE_STATES.tend;
+      return null;
     }
-    steerToward(ant, t.x, t.y, ant.detourTicks > 0 ? 0.1 : 0.6);
-    wander(ant, s.rng, 0.05);
-    moveForward(ant, s.world, profile.speed, s.rng);
-    return null;
+    const meal = mealSizeFor(t, s);
+    const given = Math.min(ant.carrying, recipient.hunger * meal);
+    recipient.hunger = Math.max(0, recipient.hunger - given / meal);
+    ant.carrying -= given;
+    s.colony.recordCare(given, t.kind === 'queen' ? 'queen' : 'brood');
+    if (t.kind === 'larva') s.findBrood(t.id!)!.fed += given;
+    // Con comida en la boca, sigue con la siguiente.
+    if (ant.carrying > MIN_LEFTOVER) {
+      const next = pickFeedTarget(ant, s);
+      if (next) {
+        ant.target = next;
+        ant.stateTicks = 0;
+        return null;
+      }
+    }
+    return NURSE_STATES.tend;
   },
   exit(ant, s) {
     // Lo que no se dio (sobrante, objetivo perdido o tiempo agotado) vuelve a las reservas.
@@ -150,6 +204,55 @@ const feed: StateDef<Ant, SimState> = {
   },
 };
 
+const moveEgg: StateDef<Ant, SimState> = {
+  id: NURSE_STATES.moveEgg,
+  update(ant, s) {
+    const t = ant.target;
+    const egg = t ? s.findBrood(t.id!) : undefined;
+    if (!t || !egg || !egg.alive || ant.stateTicks > JOB_TIMEOUT) return NURSE_STATES.tend;
+    if (ant.cargo?.kind !== 'brood') {
+      // Fase 1: ir a por el huevo.
+      if (egg.carriedBy !== null) return NURSE_STATES.tend;
+      const r = travel(ant, s, pointDest(egg.x, egg.y, s), profile.speed);
+      if (r === 'unreachable') return NURSE_STATES.tend;
+      if (r === 'moving') return null;
+      egg.carriedBy = ant.id;
+      ant.cargo = { kind: 'brood', id: egg.id };
+      return null;
+    }
+    // Fase 2: llevarlo a una cámara de cría y dejarlo allí.
+    const r = travel(ant, s, { to: 'chamber', kind: 'brood' }, profile.speed);
+    if (r === 'moving') return null;
+    const here = chamberHere(ant, s, 'brood');
+    if (here) {
+      // Lo deja un poco hacia el centro de la cámara para no taponar la entrada.
+      const k = 0.3 + s.rng.range(0, 0.4);
+      const nx = ant.x + (here.cx - ant.x) * k;
+      const ny = ant.y + (here.cy - ant.y) * k;
+      if (!s.underground.isBlocked(nx, ny)) {
+        egg.x = nx;
+        egg.y = ny;
+      }
+    }
+    return NURSE_STATES.tend;
+  },
+  exit(ant, s) {
+    if (ant.cargo?.kind === 'brood') {
+      const egg = s.findBrood(ant.cargo.id);
+      if (egg) {
+        egg.carriedBy = null;
+        if (ant.layer === 'underground') {
+          egg.x = ant.x;
+          egg.y = ant.y;
+        }
+      }
+      ant.cargo = null;
+    }
+    ant.target = null;
+  },
+};
+
+const goHomeToEat = makeGoHomeToEat(profile, () => NURSE_STATES.tend);
 const rest = makeRestState(profile, () => NURSE_STATES.tend);
 
-export const nurseBehavior = new StateMachine<Ant, SimState>([tend, feed, rest]);
+export const nurseBehavior = new StateMachine<Ant, SimState>([tend, fetch, feed, moveEgg, goHomeToEat, rest]);
