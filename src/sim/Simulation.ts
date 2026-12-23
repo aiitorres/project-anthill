@@ -29,9 +29,10 @@ import { StatsSystem, takeSample } from '../systems/StatsSystem.ts';
 import { VegetationSystem } from '../systems/VegetationSystem.ts';
 import { initialEnvironment, type Environment } from '../ecosystem/climate.ts';
 import { EventLog } from '../stats/EventLog.ts';
+import { IdIndex } from './IdIndex.ts';
 import { PLAYER_COLONY } from './colonies.ts';
 import { makeConfig, type ConfigOverrides, type SimConfig } from './config.ts';
-import { decodeInto, encodeArray, SAVE_FORMAT, SAVE_VERSION, validateSnapshot, type EncodedPheromones, type Snapshot } from './snapshot.ts';
+import { decodeInto, encodeArray, SAVE_FORMAT, SAVE_VERSION, validateSnapshot, type Snapshot, type StateData, type StatePheromones, type Typed } from './snapshot.ts';
 import type { NestStatus, SimEvents, SimState, System } from './SimState.ts';
 
 export interface SimulationOptions {
@@ -69,6 +70,7 @@ export class Simulation implements SimState {
   readonly rivals: RivalColony[] = [];
   predators: Predator[] = [];
   readonly surfaceIndex: SpatialIndex;
+  readonly colonyIndexes = new Map<number, SpatialIndex>();
   readonly systems: readonly System[];
   ants: Ant[] = [];
   brood: Brood[] = [];
@@ -81,6 +83,12 @@ export class Simulation implements SimState {
   private nextBroodId = 1;
   private nextCorpseId = 1;
   private nextPredatorId = 1;
+  /** Índices por id (Fase 7): búsquedas en O(1). */
+  private antIndex = new IdIndex<Ant>();
+  private broodIndex = new IdIndex<Brood>();
+  private corpseIndex = new IdIndex<Corpse>();
+  private predatorIndex = new IdIndex<Predator>();
+  private rivalAntIndex = new Map<number, IdIndex<Ant>>();
 
   constructor(overrides: ConfigOverrides = {}, options: SimulationOptions = {}) {
     this.config = makeConfig(overrides);
@@ -188,6 +196,7 @@ export class Simulation implements SimState {
     const ant = createAnt(this.nextAntId++, rival.id, caste, x, y, this.rng, this.config.lifespanScale);
     ant.knownNestFood = rival.food;
     rival.ants.push(ant);
+    this.rivalIndex(rival.id).added(rival.ants, ant);
     if (countAsBirth) {
       rival.births++;
       this.events.emit('rival:born', { colonyId: rival.id, antId: ant.id });
@@ -198,12 +207,29 @@ export class Simulation implements SimState {
   addPredator(x: number, y: number): Predator {
     const p = createPredator(this.nextPredatorId++, x, y, this.rng);
     this.predators.push(p);
+    this.predatorIndex.added(this.predators, p);
     this.events.emit('predator:arrived', { predatorId: p.id });
     return p;
   }
 
   findPredator(id: number): Predator | undefined {
-    return this.predators.find((p) => p.id === id);
+    return this.predatorIndex.find(this.predators, id);
+  }
+
+  private rivalIndex(colonyId: number): IdIndex<Ant> {
+    let idx = this.rivalAntIndex.get(colonyId);
+    if (!idx) this.rivalAntIndex.set(colonyId, (idx = new IdIndex<Ant>()));
+    return idx;
+  }
+
+  findAnyAnt(id: number): Ant | undefined {
+    const own = this.antIndex.find(this.ants, id);
+    if (own) return own;
+    for (const r of this.rivals) {
+      const a = this.rivalIndex(r.id).find(r.ants, id);
+      if (a) return a;
+    }
+    return undefined;
   }
 
   /**
@@ -234,6 +260,7 @@ export class Simulation implements SimState {
     ant.layer = layer;
     ant.knownNestFood = this.colony.foodStored;
     this.ants.push(ant);
+    this.antIndex.added(this.ants, ant);
     if (countAsBirth) {
       this.colony.births++;
       this.events.emit('ant:born', { antId: ant.id, caste });
@@ -249,12 +276,14 @@ export class Simulation implements SimState {
   addBrood(x: number, y: number, stage: BroodStage = 'egg'): Brood {
     const b = createBrood(this.nextBroodId++, this.colony.id, x, y, stage);
     this.brood.push(b);
+    this.broodIndex.added(this.brood, b);
     return b;
   }
 
   addCorpse(of: Corpse['of'], layer: Layer, x: number, y: number): Corpse {
     const c = createCorpse(this.nextCorpseId++, of, layer, x, y);
     this.corpses.push(c);
+    this.corpseIndex.added(this.corpses, c);
     return c;
   }
 
@@ -282,9 +311,28 @@ export class Simulation implements SimState {
     return { x: nest.x + Math.cos(a) * r, y: nest.y + Math.sin(a) * r };
   }
 
+  /**
+   * Perfil por sistema (Fase 7): si no es null, `step` acumula aquí los
+   * milisegundos de cada sistema. Activarlo con `enableProfiling()`.
+   */
+  profile: Map<string, number> | null = null;
+
+  enableProfiling(): void {
+    this.profile = new Map(this.systems.map((s) => [s.name, 0]));
+  }
+
   step(ticks = 1): void {
+    const prof = this.profile;
     for (let i = 0; i < ticks; i++) {
-      for (const sys of this.systems) sys.update(this);
+      if (prof) {
+        for (const sys of this.systems) {
+          const t0 = performance.now();
+          sys.update(this);
+          prof.set(sys.name, prof.get(sys.name)! + performance.now() - t0);
+        }
+      } else {
+        for (const sys of this.systems) sys.update(this);
+      }
       this.tick++;
     }
   }
@@ -294,15 +342,15 @@ export class Simulation implements SimState {
   }
 
   findAnt(id: number): Ant | undefined {
-    return this.ants.find((a) => a.id === id);
+    return this.antIndex.find(this.ants, id);
   }
 
   findBrood(id: number): Brood | undefined {
-    return this.brood.find((b) => b.id === id);
+    return this.broodIndex.find(this.brood, id);
   }
 
   findCorpse(id: number): Corpse | undefined {
-    return this.corpses.find((c) => c.id === id);
+    return this.corpseIndex.find(this.corpses, id);
   }
 
   /** La reina viva, si la hay. */
@@ -322,19 +370,31 @@ export class Simulation implements SimState {
    * objetos con la simulación). Ver `snapshot.ts`.
    */
   toSnapshot(): Snapshot {
-    const clone = <T>(v: T): T => structuredClone(v);
-    const encPher = (m: PheromoneMap): EncodedPheromones => ({
-      home: encodeArray(m.home.data),
-      food: encodeArray(m.food.data),
-      alarm: encodeArray(m.alarm.data),
-    });
+    return this.capture(true, true, true) as Snapshot;
+  }
+
+  /**
+   * Estado para la interfaz cuando la simulación corre en un Web Worker
+   * (Fase 7). Sin copias ni base64: `postMessage` ya hace la copia
+   * estructurada al enviarlo, en el mismo instante.
+   * @param history incluir historial de estadísticas y registro (solo si cambiaron)
+   * @param full incluir las rejillas que no cambian (obstáculos, profundidad)
+   */
+  captureFrame(history: boolean, full: boolean): StateData {
+    return this.capture(false, history, full);
+  }
+
+  private capture(save: boolean, history: boolean, full: boolean): StateData {
+    const clone = save ? <T>(v: T): T => structuredClone(v) : <T>(v: T): T => v;
+    const arr = save ? encodeArray : (a: Typed) => a;
+    const pher = (m: PheromoneMap): StatePheromones => ({ home: arr(m.home.data), food: arr(m.food.data), alarm: arr(m.alarm.data) });
     const { world: w, underground: ug } = this;
     const colony: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(this.colony)) if (k !== 'nest' && k !== 'id') colony[k] = clone(v);
     return {
       format: SAVE_FORMAT,
       version: SAVE_VERSION,
-      savedAt: new Date().toISOString(),
+      savedAt: save ? new Date().toISOString() : '',
       config: clone(this.config),
       tick: this.tick,
       rng: this.rng.getState(),
@@ -343,31 +403,31 @@ export class Simulation implements SimState {
         width: w.width,
         height: w.height,
         nest: { ...w.nest },
-        obstacles: encodeArray(w.obstacles),
-        food: encodeArray(w.food),
-        depth: encodeArray(w.depth),
-        flooded: encodeArray(w.flooded),
+        obstacles: full ? arr(w.obstacles) : undefined,
+        food: arr(w.food),
+        depth: full ? arr(w.depth) : undefined,
+        flooded: arr(w.flooded),
         plants: clone(w.plants),
         foodTotal: w.totalFood(),
       },
       underground: {
         width: ug.width,
         height: ug.height,
-        cells: encodeArray(ug.cells),
-        chamberOf: encodeArray(ug.chamberOf),
-        plannedFor: encodeArray(ug.plannedFor),
-        digProgress: encodeArray(ug.digProgress),
+        cells: arr(ug.cells),
+        chamberOf: arr(ug.chamberOf),
+        plannedFor: arr(ug.plannedFor),
+        digProgress: arr(ug.digProgress),
         chambers: clone(ug.chambers),
         version: ug.version,
         nextChamberId: ug.nextChamberIdValue(),
       },
       environment: { ...this.environment },
       colony,
-      pheromones: encPher(this.pheromones),
+      pheromones: pher(this.pheromones),
       rivals: this.rivals.map((r) => ({
         id: r.id,
         nest: { ...r.nest },
-        pheromones: encPher(r.pheromones),
+        pheromones: pher(r.pheromones),
         ants: clone(r.ants),
         food: r.food,
         consumed: r.consumed,
@@ -383,61 +443,91 @@ export class Simulation implements SimState {
       corpses: clone(this.corpses),
       predators: clone(this.predators),
       nestStatus: clone(this.nestStatus),
-      stats: this.stats.exportState(),
-      eventLog: clone([...this.eventLog.all()]),
+      stats: history ? this.stats.exportState() : undefined,
+      eventLog: history ? clone([...this.eventLog.all()]) : undefined,
     };
   }
 
   /**
-   * Reconstruye una simulación a partir de una partida guardada. Seguir
-   * desde aquí da exactamente la misma evolución que la partida original.
+   * Reconstruye una simulación a partir de una partida guardada (o de un
+   * estado completo enviado por el worker). Seguir desde aquí da exactamente
+   * la misma evolución que la partida original.
    */
   static fromSnapshot(data: unknown): Simulation {
     const snap = validateSnapshot(structuredClone(data));
     const sw = snap.world;
+    const su = snap.underground;
+    if (!sw.obstacles || !sw.depth) throw new Error('Partida incompleta: faltan las rejillas del mundo.');
     const world = new World(sw.width, sw.height, { ...sw.nest });
-    decodeInto(sw.obstacles, world.obstacles);
+    const underground = new Underground(su.width, su.height);
+    const sim = new Simulation(snap.config, { world, underground, spawnInitialAnts: false, restoring: true });
+    sim.applyState(snap);
+    for (const sys of sim.systems) sys.onRestore?.(sim);
+    return sim;
+  }
+
+  /**
+   * Escribe un estado en esta simulación, en su sitio (mismas rejillas y
+   * objetos raíz). Lo usan `fromSnapshot` y el espejo de la interfaz, que
+   * recibe así cada estado del worker sin recrear renderizadores.
+   * Las partes opcionales ausentes (historial, rejillas fijas) se conservan.
+   */
+  applyState(snap: StateData): void {
+    const { world, underground } = this;
+    const sw = snap.world;
+    if (sw.obstacles) decodeInto(sw.obstacles, world.obstacles);
+    if (sw.depth) decodeInto(sw.depth, world.depth);
     decodeInto(sw.food, world.food);
-    decodeInto(sw.depth, world.depth);
     decodeInto(sw.flooded, world.flooded);
+    world.plants.length = 0;
     world.plants.push(...sw.plants);
     world.recount(sw.foodTotal);
 
     const su = snap.underground;
-    const underground = new Underground(su.width, su.height);
     decodeInto(su.cells, underground.cells);
     decodeInto(su.chamberOf, underground.chamberOf);
     decodeInto(su.plannedFor, underground.plannedFor);
     decodeInto(su.digProgress, underground.digProgress);
     underground.restoreMeta(su.chambers, su.version, su.nextChamberId);
 
-    const sim = new Simulation(snap.config, { world, underground, spawnInitialAnts: false, restoring: true });
-    const loadPher = (m: PheromoneMap, enc: EncodedPheromones) => {
+    const loadPher = (m: PheromoneMap, enc: StatePheromones) => {
       for (const k of ['home', 'food', 'alarm'] as const) {
         decodeInto(enc[k], m[k].data);
         m[k].refreshActive();
       }
     };
-    sim.tick = snap.tick;
-    sim.rng.setState(snap.rng);
-    sim.nextAntId = snap.nextIds.ant;
-    sim.nextBroodId = snap.nextIds.brood;
-    sim.nextCorpseId = snap.nextIds.corpse;
-    sim.nextPredatorId = snap.nextIds.predator;
-    Object.assign(sim.environment, snap.environment);
-    Object.assign(sim.colony, snap.colony);
-    loadPher(sim.pheromones, snap.pheromones);
-    const { width: w, height: h } = world;
-    const c = sim.config;
-    for (const r of snap.rivals) {
-      const rival = createRivalColony(r.id, r.nest, {
-        home: new PheromoneField(w, h, c.pheromones.home),
-        food: new PheromoneField(w, h, c.pheromones.food),
-        alarm: new PheromoneField(w, h, c.pheromones.alarm),
-      }, r.food);
+    this.tick = snap.tick;
+    this.rng.setState(snap.rng);
+    this.nextAntId = snap.nextIds.ant;
+    this.nextBroodId = snap.nextIds.brood;
+    this.nextCorpseId = snap.nextIds.corpse;
+    this.nextPredatorId = snap.nextIds.predator;
+    Object.assign(this.environment, snap.environment);
+    Object.assign(this.colony, snap.colony);
+    loadPher(this.pheromones, snap.pheromones);
+
+    // Rivales: se reutilizan (con sus feromonas) si son las mismas colonias.
+    const same = this.rivals.length === snap.rivals.length && this.rivals.every((r, i) => r.id === snap.rivals[i]!.id);
+    if (!same) {
+      const { width: w, height: h } = world;
+      const c = this.config;
+      this.rivals.length = 0;
+      for (const r of snap.rivals) {
+        this.rivals.push(
+          createRivalColony(r.id, r.nest, {
+            home: new PheromoneField(w, h, c.pheromones.home),
+            food: new PheromoneField(w, h, c.pheromones.food),
+            alarm: new PheromoneField(w, h, c.pheromones.alarm),
+          }, r.food),
+        );
+      }
+    }
+    snap.rivals.forEach((r, i) => {
+      const rival = this.rivals[i]!;
       loadPher(rival.pheromones, r.pheromones);
       Object.assign(rival, {
         ants: r.ants,
+        food: r.food,
         consumed: r.consumed,
         foodDelivered: r.foodDelivered,
         births: r.births,
@@ -446,17 +536,14 @@ export class Simulation implements SimState {
         threat: r.threat,
         extinctAtTick: r.extinctAtTick,
       });
-      sim.rivals.push(rival);
-    }
-    sim.ants = snap.ants;
-    sim.brood = snap.brood;
-    sim.corpses = snap.corpses ?? [];
-    sim.predators = snap.predators ?? [];
-    sim.nestStatus = snap.nestStatus ?? emptyNestStatus();
-    sim.stats.importState(snap.stats);
-    sim.eventLog.load(snap.eventLog ?? [], sim.environment.weather === 'rain', world.floodedCells() > 0);
-    for (const sys of sim.systems) sys.onRestore?.(sim);
-    return sim;
+    });
+    this.ants = snap.ants;
+    this.brood = snap.brood;
+    this.corpses = snap.corpses ?? [];
+    this.predators = snap.predators ?? [];
+    this.nestStatus = snap.nestStatus ?? emptyNestStatus();
+    if (snap.stats) this.stats.importState(snap.stats);
+    if (snap.eventLog) this.eventLog.load(snap.eventLog, this.environment.weather === 'rain', world.floodedCells() > 0);
   }
 
   /** Huella compacta del estado (pruebas de determinismo). */

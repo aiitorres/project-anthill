@@ -31,6 +31,25 @@ export class SurfaceRenderer {
   private dynamicImage!: ImageData;
   /** Zoom y desplazamiento de esta vista (Fase 6). */
   camera!: Camera;
+  /** Rectángulo del mundo visible en este frame (con margen): lo de fuera no se dibuja. */
+  private vx0 = 0;
+  private vy0 = 0;
+  private vx1 = 0;
+  private vy1 = 0;
+
+  private inView(x: number, y: number): boolean {
+    return x >= this.vx0 && x <= this.vx1 && y >= this.vy0 && y <= this.vy1;
+  }
+
+  private updateView(): void {
+    const a = this.camera.screenToWorld(0, 0);
+    const b = this.camera.screenToWorld(this.canvas.width, this.canvas.height);
+    const m = 3;
+    this.vx0 = a.x - m;
+    this.vy0 = a.y - m;
+    this.vx1 = b.x + m;
+    this.vy1 = b.y + m;
+  }
   overlay: OverlayOptions = { homeTrail: true, foodTrail: true, alarm: true, territory: true };
 
   constructor(canvas: HTMLCanvasElement, sim: Simulation) {
@@ -77,6 +96,7 @@ export class SurfaceRenderer {
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     const cam = this.camera;
     ctx.setTransform(cam.scale, 0, 0, cam.scale, cam.offsetX, cam.offsetY);
+    this.updateView();
 
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.terrain, 0, 0, width, height);
@@ -362,7 +382,7 @@ export class SurfaceRenderer {
       ctx.beginPath();
       for (const r of this.sim.rivals) {
         for (const a of r.ants) {
-          if ((a.caste === 'soldier') !== soldier) continue;
+          if ((a.caste === 'soldier') !== soldier || !this.inView(a.x, a.y)) continue;
           const len = soldier ? 0.65 : 0.5;
           const cx = Math.cos(a.heading) * len;
           const cy = Math.sin(a.heading) * len;
@@ -376,7 +396,7 @@ export class SurfaceRenderer {
     ctx.beginPath();
     for (const r of this.sim.rivals) {
       for (const a of r.ants) {
-        if (a.carrying <= 0) continue;
+        if (a.carrying <= 0 || !this.inView(a.x, a.y)) continue;
         const hx = a.x + Math.cos(a.heading) * 0.7;
         const hy = a.y + Math.sin(a.heading) * 0.7;
         ctx.moveTo(hx + 0.3, hy);
@@ -451,7 +471,7 @@ export class SurfaceRenderer {
     // Agrupa por color para minimizar cambios de estado del contexto.
     const groups = new Map<string, Ant[]>();
     for (const a of this.sim.ants) {
-      if (a.caste === 'queen' || a.layer !== 'surface') continue; // la reina se dibuja aparte
+      if (a.caste === 'queen' || a.layer !== 'surface' || !this.inView(a.x, a.y)) continue; // la reina se dibuja aparte
       const c = stateColor(a.state);
       let g = groups.get(c);
       if (!g) groups.set(c, (g = []));
@@ -473,7 +493,7 @@ export class SurfaceRenderer {
     ctx.fillStyle = `rgb(${COLORS.food.join(',')})`;
     ctx.beginPath();
     for (const a of this.sim.ants) {
-      if (a.carrying <= 0 || a.layer !== 'surface') continue;
+      if (a.carrying <= 0 || a.layer !== 'surface' || !this.inView(a.x, a.y)) continue;
       const hx = a.x + Math.cos(a.heading) * 0.7;
       const hy = a.y + Math.sin(a.heading) * 0.7;
       ctx.moveTo(hx + 0.3, hy);

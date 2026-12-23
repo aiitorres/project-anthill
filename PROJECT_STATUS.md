@@ -1,6 +1,6 @@
 # PROJECT_STATUS
 
-_Última actualización: 2026-12-23 · Fase actual: **6 completada** · Próxima: **Fase 7** (pendiente de autorización)_
+_Última actualización: 2026-12-23 · Fase actual: **7 completada** — roadmap terminado · Próximo paso: **por decidir** (ver propuestas al final)_
 
 ## Roadmap por fases
 
@@ -12,9 +12,40 @@ _Última actualización: 2026-12-23 · Fase actual: **6 completada** · Próxima
 | **4. Ecosistema dinámico** | Ciclo día/noche, estaciones, clima (la lluvia borra feromonas; la temperatura afecta a la evaporación y la actividad), vegetación que produce alimento, agua | ✅ Completada |
 | **5. Amenazas** | Depredadores, soldados, feromona de alarma, evasión de amenazas, colonias rivales con territorio y combate | ✅ Completada |
 | **6. UI y estadísticas avanzadas** | Zoom y desplazamiento, historial extendido, registro de eventos, guardar y cargar partida (serialización), exportar datos | ✅ Completada |
-| **7. Escala y rendimiento** | Rejilla espacial, simulación en un Web Worker, presupuestos de rendimiento, comprobación de tipos en CI | ⏭ Siguiente (no se empieza sin autorización) |
+| **7. Escala y rendimiento** | Rejilla espacial, simulación en un Web Worker, presupuestos de rendimiento, comprobación de tipos en CI | ✅ Completada |
 
 ## ✅ Funcionalidades terminadas
+
+### Fase 7 · Escala y rendimiento
+
+**Resultado**: la partida por defecto pasa de unos 1440 a unos **3900 ticks/s** (2,7×), con **exactamente la misma evolución**: la tabla de 80 días de `headless-run` es idéntica cifra a cifra a la de la Fase 6. Con 5400 hormigas: de 267 a 380 ticks/s, escalando casi linealmente. La batería de pruebas tarda 18 s en vez de 27.
+
+**Perfil por sistema** (`Simulation.enableProfiling`, `node --run sim -- --profile`): milisegundos, porcentaje y µs/tick de cada sistema del pipeline. Guió todas las optimizaciones; antes, las feromonas eran el 65 % del tiempo y vaciar el índice espacial, el 16 %.
+
+**Optimizaciones exactas** (no cambian ningún resultado; cada una se comprobó contra la tabla de referencia)
+- **Feromonas** (`PheromoneField`): caja envolvente de las celdas con feromona (evaporar, difundir y borrar solo la recorren, más una celda de margen al difundir), índices de vecinos precalculados por máscara de obstáculos y multiplicación por una máscara 0/1 en vez de un salto por celda. Una prueba compara bit a bit con la implementación de la Fase 6.
+- **Índice espacial**: vacía solo las cubetas usadas (antes, 1750 por tick).
+- **Índices por colonia** (`colonyIndexes`, `nearestEnemy`): la percepción y el combate buscan enemigos solo en las demás colonias, sin recorrer a los miles de compañeras agolpadas en el nido.
+- **Búsquedas por id en O(1)** (`IdIndex`): `findAnt`, `findBrood`, `findCorpse`, `findPredator` y `findAnyAnt`. Índice perezoso que se autocorrige (identidad + longitud de la lista y verificación de cada acierto). Con 5000 hormigas, la búsqueda lineal ya era el 11 % del tiempo.
+- **Caché de navegación subterránea**: claves numéricas y LRU por contador de uso, sin reordenar el `Map` en cada paso.
+
+**Simulación en un Web Worker** (`worker/sim.worker.ts`, `worker/protocol.ts`, `ui/host/SimHost.ts`)
+- La simulación corre en un hilo aparte, a la velocidad pedida e independiente de los frames de la interfaz, y envía su estado unas 30 veces por segundo (`Simulation.captureFrame`: rejillas tipadas, y el historial y las rejillas fijas solo cuando cambian).
+- La interfaz tiene un **espejo**: una `Simulation` que nunca avanza y recibe cada estado con `applyState`, el mismo código que carga las partidas. Paneles y renderizadores no han cambiado.
+- Partida nueva o cargada: se crea a la vez en la interfaz y en el worker (determinista: empiezan idénticas). Cada partida tiene una generación y los estados atrasados de la anterior se descartan.
+- **Guardar** (serializar y comprimir) se hace en el worker: ya no bloquea la interfaz.
+- Velocidades nuevas **50×** y **100×** (teclas 6 y 7): a 100× la simulación va a unos 2800 ticks/s y la interfaz se mantiene a 60 fps (medido en Chrome).
+- Sin workers (o con `?worker=0`) funciona como antes, en el hilo principal (`LocalHost`).
+- El build reescribe también `new URL('…ts', import.meta.url)` para el worker.
+
+**Dibujo con zoom**: los renderizadores solo dibujan las hormigas (y su carga) dentro del rectángulo visible de su cámara.
+
+**Integración continua** (`.github/workflows/ci.yml`): pruebas, build y una partida de 10 días con perfil en cada push y pull request. La comprobación de tipos (`tsc --noEmit`) instala TypeScript solo en el runner (`--no-save`: no es una dependencia del proyecto) y es **informativa** hasta su primer resultado limpio: el código nunca se ha comprobado con `tsc` porque el entorno de desarrollo no tiene npm.
+
+**Pruebas** (11 nuevas; 141 en total)
+- `tests/performance.test.ts`: difusión optimizada idéntica a la referencia, caja envolvente, índice espacial, índice por id que se autocorrige y **presupuestos de rendimiento** (partida por defecto > 800 ticks/s; 2000 hormigas > 120 ticks/s, umbrales holgados para máquinas lentas).
+- `tests/worker.test.ts`: el **worker real** ejecutado en un hilo de Node con un adaptador de `self` (`tests/support/worker-shim.ts`), con el `WorkerHost` real: el espejo coincide con simular en local, guardar en el worker da el estado que se ve, cargar y seguir, reiniciar descartando estados atrasados, y rechazo de archivos inválidos.
+- Prueba de humo: 41 comprobaciones; nuevas: worker activo, 100× fluido (ticks y fps) y modo local (`?worker=0`).
 
 ### Fase 6 · UI y estadísticas avanzadas
 
@@ -342,18 +373,18 @@ _Última actualización: 2026-12-23 · Fase actual: **6 completada** · Próxima
 - `node --run test`, `node --run check:ui`, `node --run sim` y `node --run build`.
 
 ## ⏳ Funcionalidades pendientes
-- Simulación en un Web Worker, presupuestos de rendimiento y comprobación de tipos (Fase 7).
+- El roadmap de 7 fases está completo. Ver «Próximos pasos posibles».
 - Posibles ampliaciones fuera del roadmap actual: vuelos nupciales y reinas nuevas, polietismo por edad, varias entradas al hormiguero, remodelación o abandono de cámaras.
 
 ## 🐞 Errores conocidos y limitaciones
 | # | Descripción | Gravedad |
 |---|---|---|
-| 1 | **No hay comprobación de tipos**: el entorno no tiene npm/tsc. Node elimina los tipos sin verificarlos. El `tsconfig.json` está listo para `tsc --noEmit` en cuanto haya npm. | Media |
+| 1 | **La comprobación de tipos aún no se ha ejecutado**: el entorno de desarrollo no tiene npm/tsc. La CI la ejecuta en GitHub (informativa) en cuanto se haga push; es probable que señale errores de tipos acumulados, que no afectan a la ejecución (Node elimina los tipos sin verificarlos). | Media |
 | 2 | **Navegación subterránea omnisciente**: bajo tierra las hormigas siguen campos BFS, como si conocieran el mapa del nido. No hay feromonas subterráneas, ni congestión (los túneles tienen 1 celda de ancho y las hormigas se cruzan sin chocar), y hay una sola entrada. | Baja |
 | 3 | Las reservas pueden **superar la capacidad en unas décimas**: `putBack` (sobrantes de las nodrizas, comida de las que mueren bajo tierra) no comprueba el límite, porque esa comida ya estaba dentro. Es intencionado para conservar la masa; la UI puede mostrar, por ejemplo, 222,6/222. | Baja |
 | 4 | **La comida apenas escasea**: las plantas y los parches iniciales mantienen unas 700-1100 unidades en el mundo, y la comida del suelo no se estropea. El forrajeo lo limita sobre todo la capacidad de los almacenes y, ahora, el clima, no la escasez. La Fase 5 añade competencia (la colonia rival recolecta en el mismo mundo), pero la comida sigue sin escasear. | Informativa |
 | 5 | **El espacio subterráneo es finito** (100×60): cuando no hay sitio para una cámara, no se planifica y no hay ningún aviso en la UI. Las cámaras no se remodelan ni se abandonan. | Baja |
-| 6 | Rendimiento: unos 1440 ticks/s en la partida por defecto (unos 1840 en la Fase 4: la percepción de amenazas, el índice espacial y una segunda colonia cuestan algo, aunque las feromonas se han abaratado). `findAnt`, `findBrood` y `findCorpse`, y la búsqueda de objetivos de nodrizas y retiradoras, siguen siendo lineales. Se optimizará con índices en la Fase 7. | Baja |
+| 6 | Rendimiento: unos 3900 ticks/s en la partida por defecto y unos 380 con 5400 hormigas. El coste restante es sobre todo la difusión de feromonas (el rastro de nido cubre casi todo el mapa) y el comportamiento de cada hormiga, que escala linealmente. | Informativa |
 | 7 | Sincronización: las hormigas creadas a la vez actúan en oleadas, y se nota en la primera ola de muertes por vejez. | Baja |
 | 8 | La reina come sola de las reservas si su hambre es crítica, aunque esté lejos del almacén. Es una simplificación que representa la trofalaxia con cualquier obrera. Y sigue el error 6 de la Fase 2: muere de hambre en aproximadamente un día sin comida. | Baja |
 | 9 | Los cadáveres de la superficie lejos del nido solo se descomponen. El montículo de tierra es un contador visual, sin efecto en el mundo. | Informativa |
@@ -368,10 +399,13 @@ _Última actualización: 2026-12-23 · Fase actual: **6 completada** · Próxima
 | 18 | El combate es por pares (cada hormiga tiene un solo `foe`); varias soldados contra una araña suman su daño, pero la araña solo ataca a su presa. No hay heridas permanentes: la salud se regenera fuera del combate. | Baja |
 | 19 | La amenaza percibida es global para la colonia (no se sabe *dónde* fue el ataque, salvo por la alarma); por eso la colonia puede criar soldados aunque el ataque fuera lejos y breve. | Informativa |
 | 20 | El registro de eventos vive en `Simulation` (no en `SimState`): los sistemas no pueden escribir en él directamente, solo emitir eventos. | Informativa |
-| 21 | **Guardar bloquea la interfaz un instante**: serializar y comprimir una partida grande (≈ 170 KB comprimidos, unos 3 MB de JSON) tarda unas decenas de milisegundos en el hilo principal. Con un Web Worker (Fase 7) dejaría de notarse. | Baja |
+| 21 | En modo worker, guardar ya no bloquea la interfaz; cargar sí lo hace un instante (la partida se valida y se crea también en el hilo principal, para mostrar el error al momento). | Baja |
 | 22 | `localStorage` guarda **una sola partida** por navegador (la última); para más, se descargan archivos. Si el navegador no tiene espacio, se avisa del error y no se pierde la partida en curso. | Baja |
 | 23 | Las partidas guardadas incluyen la configuración completa: una partida guardada con una versión anterior del código carga con sus parámetros de entonces, pero si cambia el comportamiento ya no evolucionará igual que lo habría hecho. El número de versión del formato solo protege la estructura. | Informativa |
 | 24 | El zoom no cambia el nivel de detalle: con mucho zoom, el terreno y las feromonas se ven pixelados (una celda = un bloque). | Informativa |
+| 25 | En modo worker la interfaz recibe unos 30 estados por segundo y no interpola: a 1× el movimiento se ve a 30 fps aunque se dibuje a 60. Cada estado pesa alrededor de 1 MB (sobre todo las 6 rejillas de feromonas), copiado entre hilos. | Baja |
+| 26 | La pausa en modo worker es asíncrona: tras pulsar Pausa, el worker puede avanzar unos ticks más hasta recibir la orden, y luego envía el estado exacto en que se detuvo. | Informativa |
+| 27 | El índice por id exige que las listas de entidades solo crezcan con `push` (desde `Simulation`) y se reduzcan reasignándolas (`filter`). Se autocorrige si se reordenan, pero un `splice` seguido de un `push` en el mismo tick podría dejarlo desfasado sin detectarlo. | Baja |
 
 **Corregido en la Fase 3**: el error 2 de la Fase 2 (reservas que crecían sin límite) y el error 7 (la cría casi no se veía: ahora tiene su propia vista).
 
@@ -381,12 +415,12 @@ _Última actualización: 2026-12-23 · Fase actual: **6 completada** · Próxima
 
 No hay errores críticos abiertos.
 
-## ➡️ Próxima fase: Fase 7 · Escala y rendimiento (no se empieza sin autorización)
-1. **Simulación en un Web Worker**: la UI recibe instantáneas de solo lectura (las rejillas como transferibles), y guardar o comprimir deja de bloquear el hilo principal.
-2. **Índices**: `findAnt`, `findBrood`, `findCorpse` y `findPredator` por mapa de ids en vez de búsqueda lineal; uso del índice espacial también en la búsqueda de objetivos de nodrizas y retiradoras.
-3. **Presupuestos de rendimiento**: una prueba que falle si la partida por defecto baja de un mínimo de ticks/s, y un perfil por sistema en `headless-run`.
-4. **Escala**: probar y ajustar con miles de hormigas (mundo más grande, varias colonias rivales) y dibujo con zoom sin coste extra.
-5. **Comprobación de tipos**: `tsc --noEmit` cuando haya npm (o un sustituto), y en CI.
+## ➡️ Próximos pasos posibles (fuera del roadmap; ninguno se empieza sin autorización)
+- **Calidad**: corregir lo que señale la comprobación de tipos en CI y hacerla obligatoria.
+- **Biología**: vuelos nupciales y reinas nuevas (colonias hijas), polietismo por edad, varias entradas al hormiguero, remodelación o abandono de cámaras, comida que se estropea.
+- **Rivales completas**: que las colonias rivales tengan reina, cría y hormiguero propios, y guerras organizadas (asaltos, robo de reservas).
+- **Escala**: mundo más grande con varias colonias rivales y feromonas a menor resolución.
+- **Interfaz**: interpolación del movimiento en modo worker, comparación de partidas y reproducción a partir del historial.
 
 ## 🏛 Decisiones arquitectónicas
 1. **Simulación sin DOM, UI de solo lectura.** Permite pruebas, ejecución headless y, en el futuro, un Web Worker.
@@ -424,3 +458,8 @@ No hay errores críticos abiertos.
 33. **El criterio de "guardar bien" es la identidad del estado tras seguir simulando**, no la huella. La prueba compara la instantánea entera después de miles de ticks, y así encontró el único estado oculto que se perdía (el redondeo del total de alimento).
 34. **La cámara es matemática pura** (`Camera`, sin DOM) y cada renderizador tiene la suya; los renderizadores solo aplican su transformación. Así se prueba en Node y la selección con el ratón usa exactamente la misma conversión que el dibujo.
 35. **El registro de eventos solo escucha** (Fase 6): traduce eventos de dominio a texto sin que los sistemas sepan de él, y no consume el RNG, así que no puede alterar la partida.
+36. **Optimizar solo con perfil y solo de forma exacta** (Fase 7). Cada optimización se validó comparando la tabla de `headless-run` con la de referencia: rendimiento sin cambiar ni una cifra de la simulación. Las que habrían cambiado resultados (bajar el umbral de evaporación, difundir con menos frecuencia) se descartaron.
+37. **El worker reutiliza la serialización** (Fase 7). El estado que envía es la misma estructura que una partida guardada (rejillas tipadas en vez de base64), y el espejo de la interfaz es una `Simulation` normal que lo aplica con `applyState`. No hay un segundo modelo de datos "para la vista" que mantener.
+38. **La partida se crea a la vez en los dos hilos** (Fase 7). Al ser determinista, la interfaz tiene su espejo al instante (sin esperar al worker) y los dos empiezan idénticos; la generación descarta estados atrasados.
+39. **El modo local se conserva** como alternativa (`LocalHost`) detrás del mismo interfaz `SimHost`: sirve sin soporte de workers, para depurar y en las pruebas de humo (`?worker=0`).
+40. **El worker se prueba con el código real** en un hilo de Node (`worker_threads` + adaptador de `self`), no con una imitación: la prueba cubre protocolo, generación, guardar y cargar de extremo a extremo.

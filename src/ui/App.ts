@@ -1,6 +1,6 @@
 import { findAnyAnt, forEachAnt } from '../sim/colonies.ts';
-import { Simulation } from '../sim/Simulation.ts';
-import { base64ToBytes, bytesToBase64, gunzipText, gzipText } from '../sim/snapshot.ts';
+import type { Simulation } from '../sim/Simulation.ts';
+import { base64ToBytes, bytesToBase64 } from '../sim/snapshot.ts';
 import { statsToCsv } from '../stats/export.ts';
 import { h } from './dom.ts';
 import { ControlsBar } from './panels/ControlsBar.ts';
@@ -8,7 +8,8 @@ import { InspectorPanel } from './panels/InspectorPanel.ts';
 import { StatsPanel } from './panels/StatsPanel.ts';
 import { SurfaceRenderer } from './render/SurfaceRenderer.ts';
 import { UndergroundRenderer } from './render/UndergroundRenderer.ts';
-import { SimRunner, SPEEDS } from './SimRunner.ts';
+import { createHost, WorkerHost, type SimHost } from './host/SimHost.ts';
+import { SPEEDS } from './SimRunner.ts';
 
 const PANEL_REFRESH_MS = 250;
 /** Clave de la partida guardada en localStorage. */
@@ -23,8 +24,8 @@ export type View = 'surface' | 'underground';
  * conecta los paneles. Es la ÚNICA pieza que conoce a la vez UI y simulación.
  */
 export class App {
-  private sim: Simulation;
-  private runner = new SimRunner();
+  /** Dónde corre la simulación (local o Web Worker); expuesto para las pruebas de humo. */
+  readonly host: SimHost;
   private renderer: SurfaceRenderer;
   private underground: UndergroundRenderer;
   private view: View = 'surface';
@@ -44,12 +45,14 @@ export class App {
   private lastFrame = 0;
   private lastPanel = 0;
 
-  constructor(root: HTMLElement, seed: number) {
-    this.sim = new Simulation({ seed });
+  constructor(root: HTMLElement, seed: number, preferWorker = true) {
+    this.host = createHost(seed, preferWorker);
+    this.host.onSimChanged = (sim) => this.setSim(sim);
+    if (this.host instanceof WorkerHost) this.host.onError = (m) => this.toast(`Error en la simulación: ${m}`, true);
     this.controls = new ControlsBar(
       {
-        onTogglePause: () => this.runner.togglePause(),
-        onSpeed: (s) => this.runner.setSpeed(s),
+        onTogglePause: () => this.host.togglePause(),
+        onSpeed: (s) => this.host.setSpeed(s),
         onReset: (s) => this.reset(s),
         onSave: () => void this.saveLocal(),
         onLoad: () => void this.loadLocal(),
@@ -124,13 +127,18 @@ export class App {
 
   /** Expuesto para pruebas de humo (window.__anthill). */
   get simulation(): Simulation {
-    return this.sim;
+    return this.host.sim;
+  }
+
+  /** La simulación que ve la interfaz (la real o el espejo del worker). */
+  private get sim(): Simulation {
+    return this.host.sim;
   }
 
   private frame(now: number): void {
     const dt = this.lastFrame ? (now - this.lastFrame) / 1000 : 0;
     this.lastFrame = now;
-    this.runner.advance(this.sim, dt, now / 1000);
+    this.host.frame(dt, now / 1000);
     if (this.following) this.followSelected();
     this.activeRenderer().render(this.selectedId);
     if (now - this.lastPanel > PANEL_REFRESH_MS) {
@@ -142,12 +150,12 @@ export class App {
 
   private refreshPanels(): void {
     this.controls.update({
-      paused: this.runner.paused,
-      speed: this.runner.speed,
+      paused: this.host.paused,
+      speed: this.host.speed,
       day: this.sim.day(),
       tick: this.sim.tick,
       ticksPerDay: this.sim.config.ticksPerDay,
-      tps: this.runner.measuredTps(),
+      tps: this.host.measuredTps(),
       env: this.sim.environment,
     });
     this.stats.update(this.sim);
@@ -157,14 +165,13 @@ export class App {
   }
 
   private reset(seed: number): void {
-    this.setSim(new Simulation({ seed }));
+    this.host.reset(seed);
   }
 
-  /** Sustituye la simulación en curso (reinicio o partida cargada). */
+  /** La simulación en curso pasó a ser otra (reinicio o partida cargada). */
   private setSim(sim: Simulation): void {
-    this.sim = sim;
-    this.renderer.setSimulation(this.sim);
-    this.underground.setSimulation(this.sim);
+    this.renderer.setSimulation(sim);
+    this.underground.setSimulation(sim);
     this.resizeRenderers();
     this.selectedId = null;
     this.following = false;
@@ -264,7 +271,7 @@ export class App {
   // ── Partida (Fase 6) ─────────────────────────────────────────
 
   private async snapshotBytes(): Promise<Uint8Array> {
-    return gzipText(JSON.stringify(this.sim.toSnapshot()));
+    return this.host.save(); // en el worker, si lo hay: no bloquea la interfaz
   }
 
   private async saveLocal(): Promise<void> {
@@ -292,8 +299,8 @@ export class App {
 
   private async loadBytes(bytes: Uint8Array): Promise<void> {
     try {
-      const sim = Simulation.fromSnapshot(JSON.parse(await gunzipText(bytes)));
-      this.setSim(sim);
+      await this.host.load(bytes);
+      const sim = this.sim;
       this.toast(`Partida cargada: semilla ${sim.config.seed}, día ${sim.day()}.`);
     } catch (err) {
       this.toast(`No se pudo cargar: ${(err as Error).message}`, true);
@@ -340,7 +347,7 @@ export class App {
     if ((e.target as HTMLElement).tagName === 'INPUT') return;
     if (e.code === 'Space') {
       e.preventDefault();
-      this.runner.togglePause();
+      this.host.togglePause();
     } else if (e.key === 'r' || e.key === 'R') {
       this.reset(this.controls.currentSeed());
     } else if (e.key === 'v' || e.key === 'V') {
@@ -362,7 +369,7 @@ export class App {
     } else {
       const idx = Number(e.key) - 1;
       const speed = SPEEDS[idx];
-      if (speed !== undefined) this.runner.setSpeed(speed);
+      if (speed !== undefined) this.host.setSpeed(speed);
     }
     this.refreshPanels();
   }

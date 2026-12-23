@@ -2,7 +2,7 @@ import { angleTo, wrapAngle } from '../core/math.ts';
 import type { Ant } from '../entities/Ant.ts';
 import type { CasteProfile } from '../entities/castes.ts';
 import type { Predator } from '../entities/Predator.ts';
-import { findAnyAnt, inOwnNest, nestOf, pheromonesOf } from '../sim/colonies.ts';
+import { findAnyAnt, inOwnNest, nearestEnemy, nestOf, pheromonesOf } from '../sim/colonies.ts';
 import type { SimState } from '../sim/SimState.ts';
 import { travel } from './nestNav.ts';
 import type { StateDef } from './StateMachine.ts';
@@ -66,7 +66,7 @@ export function nearestThreat(ant: Ant, s: SimState, radius: number, enemies: bo
   let best: ThreatTarget | null = p ? { kind: 'predator', id: p.id, x: p.x, y: p.y } : null;
   if (!enemies) return best;
   const bestD = best ? (best.x - ant.x) ** 2 + (best.y - ant.y) ** 2 : Infinity;
-  const e = s.surfaceIndex.nearest(ant.x, ant.y, radius, (a) => a.colonyId !== ant.colonyId && a.layer === 'surface');
+  const e = nearestEnemy(s, ant.colonyId, ant.x, ant.y, radius, (a) => a.layer === 'surface');
   if (e && (e.x - ant.x) ** 2 + (e.y - ant.y) ** 2 < bestD) best = { kind: 'enemy', id: e.id, x: e.x, y: e.y };
   return best;
 }

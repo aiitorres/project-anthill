@@ -1,7 +1,7 @@
 import { getCasteProfile } from '../entities/castes.ts';
 import type { Ant } from '../entities/Ant.ts';
 import type { Predator } from '../entities/Predator.ts';
-import { addThreat, findAnyAnt, forEachAnt, pheromonesOf, PLAYER_COLONY } from '../sim/colonies.ts';
+import { addThreat, findAnyAnt, forEachAnt, nearestEnemy, pheromonesOf, PLAYER_COLONY } from '../sim/colonies.ts';
 import type { SimState, System } from '../sim/SimState.ts';
 
 /** Cada cuántos ticks se buscan enfrentamientos nuevos entre colonias. */
@@ -39,12 +39,7 @@ export class CombatSystem implements System {
     const cfg = s.config;
     forEachAnt(s, (a) => {
       if (a.foe || a.layer !== 'surface' || a.health <= 0) return;
-      const enemy = s.surfaceIndex.nearest(
-        a.x,
-        a.y,
-        cfg.engageRange,
-        (b) => b.colonyId !== a.colonyId && b.layer === 'surface' && b.health > 0,
-      );
+      const enemy = nearestEnemy(s, a.colonyId, a.x, a.y, cfg.engageRange, (b) => b.layer === 'surface' && b.health > 0);
       if (!enemy) return;
       const fierce = a.caste === 'soldier' || enemy.caste === 'soldier' || s.rng.chance(cfg.workerAggression);
       if (!fierce) return;

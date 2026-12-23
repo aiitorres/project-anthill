@@ -63,7 +63,13 @@ export class Underground {
   /** Se incrementa con cada celda excavada (invalida los campos). */
   version = 0;
   private nextChamberId = 1;
-  private fieldCache = new Map<string, { version: number; field: Int32Array }>();
+  /**
+   * Campos BFS en caché por destino (clave numérica: celda ≥ 0, entrada -1,
+   * tipo de cámara -2…). `used` implementa el LRU sin reordenar el Map en
+   * cada consulta (Fase 7: esa reordenación era la mayor parte del coste).
+   */
+  private fieldCache = new Map<number, { version: number; field: Int32Array; used: number }>();
+  private fieldClock = 0;
   private static readonly MAX_CACHED_FIELDS = 96;
 
   constructor(width: number, height: number) {
@@ -222,12 +228,12 @@ export class Underground {
 
   /** Campo de distancia (en pasos) hasta la entrada. */
   entranceField(): Int32Array {
-    return this.field('entrance', () => [this.idx(this.entrance.x, this.entrance.y)]);
+    return this.field(-1, () => [this.idx(this.entrance.x, this.entrance.y)]);
   }
 
   /** Campo hasta cualquier celda de las cámaras completas de un tipo. */
   chamberField(kind: ChamberKind): Int32Array {
-    return this.field(`kind:${kind}`, () => {
+    return this.field(-2 - CHAMBER_KINDS.indexOf(kind), () => {
       const src: number[] = [];
       for (const c of this.completeChambers(kind)) src.push(...c.cells);
       return src;
@@ -236,7 +242,7 @@ export class Underground {
 
   /** Campo hasta una celda concreta (si es tierra, hasta sus vecinas excavadas). */
   cellField(i: number): Int32Array {
-    return this.field(`cell:${i}`, () => {
+    return this.field(i, () => {
       if (this.cells[i] === DUG) return [i];
       const { x, y } = this.cellOf(i);
       const src: number[] = [];
@@ -245,20 +251,32 @@ export class Underground {
     });
   }
 
-  private field(key: string, sources: () => number[]): Int32Array {
+  private field(key: number, sources: () => number[]): Int32Array {
     const hit = this.fieldCache.get(key);
     if (hit && hit.version === this.version) {
-      // Reinsertar mantiene el orden LRU del Map.
-      this.fieldCache.delete(key);
-      this.fieldCache.set(key, hit);
+      hit.used = ++this.fieldClock;
       return hit.field;
     }
     const field = this.bfs(sources());
-    this.fieldCache.delete(key);
-    this.fieldCache.set(key, { version: this.version, field });
-    if (this.fieldCache.size > Underground.MAX_CACHED_FIELDS) {
-      this.fieldCache.delete(this.fieldCache.keys().next().value!);
+    if (hit) {
+      hit.version = this.version;
+      hit.field = field;
+      hit.used = ++this.fieldClock;
+      return field;
     }
+    if (this.fieldCache.size >= Underground.MAX_CACHED_FIELDS) {
+      // Expulsa el menos usado recientemente.
+      let oldKey = 0;
+      let oldUse = Infinity;
+      for (const [k, v] of this.fieldCache) {
+        if (v.used < oldUse) {
+          oldUse = v.used;
+          oldKey = k;
+        }
+      }
+      this.fieldCache.delete(oldKey);
+    }
+    this.fieldCache.set(key, { version: this.version, field, used: ++this.fieldClock });
     return field;
   }
 

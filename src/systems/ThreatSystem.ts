@@ -1,3 +1,4 @@
+import { SpatialIndex } from '../ecosystem/SpatialIndex.ts';
 import { moveForward, steerByField, steerToward, wander } from '../behavior/steering.ts';
 import { SEASONS, speedFactor } from '../ecosystem/climate.ts';
 import type { Predator, PredatorState } from '../entities/Predator.ts';
@@ -13,7 +14,8 @@ const EAT_REACH = 1.6;
  * Amenazas de superficie (Fase 5), antes del comportamiento:
  *
  * 1. Reconstruye `surfaceIndex` con las hormigas de superficie de todas las
- *    colonias (lo usan la percepción, el combate y la caza).
+ *    colonias (lo usa la caza) y un índice por colonia (`colonyIndexes`: la
+ *    percepción y el combate buscan enemigos solo en las demás colonias).
  * 2. Llegada de depredadores: cada `predatorCheckInterval` ticks se sortea
  *    según la estación (en invierno no hay) y si no llueve; entran por un borde.
  * 3. Comportamiento de cada depredador (una araña cazadora):
@@ -30,8 +32,18 @@ export class ThreatSystem implements System {
   update(s: SimState): void {
     const index = s.surfaceIndex;
     index.clear();
+    for (const ci of s.colonyIndexes.values()) ci.clear();
+    let lastColony = -1;
+    let colonyIndex: SpatialIndex | undefined;
     forEachAnt(s, (a) => {
-      if (a.layer === 'surface') index.insert(a);
+      if (a.layer !== 'surface') return;
+      index.insert(a);
+      if (a.colonyId !== lastColony) {
+        lastColony = a.colonyId;
+        colonyIndex = s.colonyIndexes.get(a.colonyId);
+        if (!colonyIndex) s.colonyIndexes.set(a.colonyId, (colonyIndex = new SpatialIndex(s.world.width, s.world.height)));
+      }
+      colonyIndex!.insert(a);
     });
 
     this.maybeSpawn(s);
@@ -154,7 +166,8 @@ export class ThreatSystem implements System {
       (c) => c.layer === 'surface' && c.carriedBy === null && Math.hypot(c.x - p.x, c.y - p.y) <= EAT_REACH,
     );
     if (i < 0) return false;
-    s.corpses.splice(i, 1);
+    const eaten = s.corpses[i]!;
+    s.corpses = s.corpses.filter((c) => c !== eaten); // reasignar, no splice (ver IdIndex)
     p.eaten++;
     p.targetId = null;
     this.setState(p, 'eat');

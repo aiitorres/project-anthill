@@ -93,6 +93,8 @@ export interface SimState {
   predators: Predator[];
   /** Índice espacial de las hormigas de superficie de todas las colonias (se reconstruye cada tick). */
   readonly surfaceIndex: SpatialIndex;
+  /** Índice de superficie de cada colonia por id (Fase 7): buscar enemigos sin recorrer a las propias. */
+  readonly colonyIndexes: Map<number, SpatialIndex>;
   brood: Brood[];
   corpses: Corpse[];
   nestStatus: NestStatus;
@@ -106,6 +108,8 @@ export interface SimState {
   addBrood(x: number, y: number, stage?: BroodStage): Brood;
   /** Busca en la colonia propia (para cualquier colonia: `findAnyAnt` de colonies.ts). */
   findAnt(id: number): Ant | undefined;
+  /** Hormiga viva de cualquier colonia (propia o rival). */
+  findAnyAnt(id: number): Ant | undefined;
   findPredator(id: number): Predator | undefined;
   addPredator(x: number, y: number): Predator;
   /** Crea una hormiga de una colonia rival en superficie. */

@@ -44,7 +44,29 @@ try {
   const t1 = await tick();
   check(t1 - t0 > 200, `velocidad 20× ejecuta muchos ticks (${t1 - t0} en 1 s)`);
 
+  // Fase 7: la simulación corre en un Web Worker; a 100× va fluida.
+  check((await page.evaluate(() => (window as any).__anthill.host.mode)) === 'worker', 'la simulación corre en un Web Worker');
+  await page.keyboard.press('7');
+  await page.waitForTimeout(300);
+  const f0 = await tick();
+  const fpsStart = await page.evaluate(() => performance.now());
+  const frames = await page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        let n = 0;
+        const t0 = performance.now();
+        const f = () => (performance.now() - t0 < 1000 ? (n++, requestAnimationFrame(f)) : resolve(n));
+        requestAnimationFrame(f);
+      }),
+  );
+  const f1 = await tick();
+  void fpsStart;
+  check(f1 - f0 > 1500, `velocidad 100× en el worker (${f1 - f0} ticks en ~1 s)`);
+  check(frames > 40, `la interfaz sigue fluida a 100× (${frames} fps)`);
+  await page.keyboard.press('5');
+
   await page.keyboard.press('Space');
+  await page.waitForTimeout(200); // el último estado del worker llega al pausar
   const p0 = await tick();
   await page.waitForTimeout(400);
   check((await tick()) === p0, 'la pausa detiene la simulación');
@@ -79,10 +101,13 @@ try {
 
   // Inspector: clic sobre una hormiga de la vista activa.
   const clickAnt = async (layer: 'surface' | 'underground', caste?: string) => {
+    // Con el worker la pausa es asíncrona: pausar y esperar al estado final antes de apuntar.
+    await page.evaluate(() => ((window as any).__anthill.host.paused = true));
+    await page.waitForTimeout(250);
     const target = await page.evaluate(
       ([layer, caste]) => {
         const app = (window as any).__anthill;
-        app.runner.paused = true;
+        app.host.paused = true;
         const sim = app.simulation;
         const ant = sim.ants.find((a: any) => a.layer === layer && (!caste || a.caste === caste));
         const canvas = document.querySelector('canvas.surface') as HTMLCanvasElement;
@@ -112,7 +137,7 @@ try {
   // Una hormiga rival también se puede inspeccionar.
   const rivalTarget = await page.evaluate(() => {
     const app = (window as any).__anthill;
-    app.runner.paused = true;
+    app.host.paused = true;
     const sim = app.simulation;
     const ant = sim.rivals[0]?.ants[0];
     if (!ant) return null;
@@ -135,7 +160,7 @@ try {
     (queenInspect?.includes('Reina') && queenInspect.includes('cámara real')) ?? false,
     'en la vista subterránea se inspecciona a la reina en la cámara real',
   );
-  await page.evaluate(() => ((window as any).__anthill.runner.paused = false));
+  await page.evaluate(() => ((window as any).__anthill.host.paused = false));
   await page.waitForTimeout(1200);
   const ugShot = shot.replace(/\.png$/, '') + '-subterraneo.png';
   await page.screenshot({ path: ugShot });
@@ -171,7 +196,7 @@ try {
     const app = (window as any).__anthill;
     const sim = app.simulation;
     app.selectedId = (sim.ants.find((a: any) => a.layer === 'surface' && a.caste !== 'queen') ?? sim.ants[0]).id;
-    app.runner.paused = false;
+    app.host.paused = false;
   });
   await page.keyboard.press('f');
   await page.waitForTimeout(600);
@@ -187,9 +212,10 @@ try {
   if ((await page.evaluate(() => (window as any).__anthill.currentView)) !== 'surface') await page.keyboard.press('v');
 
   // ── Fase 6: guardar y cargar ──
-  const pause = (v: boolean) => page.evaluate((v) => ((window as any).__anthill.runner.paused = v), v);
+  const pause = (v: boolean) => page.evaluate((v) => ((window as any).__anthill.host.paused = v), v);
   const fp = () => page.evaluate(() => (window as any).__anthill.simulation.fingerprint() as string);
   await pause(true);
+  await page.waitForTimeout(250); // el worker envía el estado exacto en que se detuvo
   const savedFp = await fp();
   await page.keyboard.press('Control+s');
   await page.waitForFunction(() => !!localStorage.getItem('anthill:save'), null, { timeout: 5000 });
@@ -198,6 +224,7 @@ try {
   await page.waitForTimeout(700);
   check((await fp()) !== savedFp, 'la partida sigue avanzando tras guardar');
   await pause(true);
+  await page.waitForTimeout(250);
   await page.keyboard.press('Control+o');
   await page.waitForFunction((f) => (window as any).__anthill.simulation.fingerprint() === f, savedFp, { timeout: 5000 });
   check(true, 'Ctrl+O recupera exactamente el estado guardado');
@@ -248,6 +275,11 @@ try {
 
   await page.keyboard.press('r');
   check((await tick()) < 60, 'reiniciar (R) vuelve al tick inicial');
+
+  // Modo local (?worker=0): la simulación en el hilo principal sigue funcionando.
+  await page.goto(`http://127.0.0.1:${port}/?seed=1337&worker=0`);
+  await page.waitForFunction(() => (window as any).__anthill?.simulation.tick > 60, null, { timeout: 10000 });
+  check((await page.evaluate(() => (window as any).__anthill.host.mode)) === 'local', 'modo local (?worker=0) funciona');
 
   check(errors.length === 0, `sin errores de consola${errors.length ? ': ' + errors.join(' | ') : ''}`);
 } finally {

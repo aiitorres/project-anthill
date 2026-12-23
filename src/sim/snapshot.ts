@@ -32,6 +32,36 @@ export interface EncodedArray {
 
 export type EncodedPheromones = Record<'home' | 'food' | 'alarm', EncodedArray>;
 
+export type Typed = Uint8Array | Int16Array | Int32Array | Float32Array;
+
+/** Una rejilla: codificada (partida guardada) o tipada tal cual (estado del worker). */
+export type ArrayData = EncodedArray | Typed;
+export type StatePheromones = Record<'home' | 'food' | 'alarm', ArrayData>;
+
+/**
+ * Estado aplicable a una simulación (`Simulation.applyState`): una partida
+ * guardada, o el estado que envía el worker a la interfaz (rejillas tipadas,
+ * y sin historial ni rejillas fijas cuando no cambiaron).
+ */
+export type StateData = Omit<Snapshot, 'world' | 'underground' | 'pheromones' | 'rivals' | 'stats' | 'eventLog'> & {
+  world: Omit<Snapshot['world'], 'obstacles' | 'food' | 'depth' | 'flooded'> & {
+    obstacles?: ArrayData;
+    food: ArrayData;
+    depth?: ArrayData;
+    flooded: ArrayData;
+  };
+  underground: Omit<Snapshot['underground'], 'cells' | 'chamberOf' | 'plannedFor' | 'digProgress'> & {
+    cells: ArrayData;
+    chamberOf: ArrayData;
+    plannedFor: ArrayData;
+    digProgress: ArrayData;
+  };
+  pheromones: StatePheromones;
+  rivals: (Omit<Snapshot['rivals'][number], 'pheromones'> & { pheromones: StatePheromones })[];
+  stats?: Snapshot['stats'];
+  eventLog?: Snapshot['eventLog'];
+};
+
 export interface Snapshot {
   format: typeof SAVE_FORMAT;
   version: number;
@@ -93,8 +123,6 @@ export interface Snapshot {
 
 // ── Rejillas ↔ base64 ───────────────────────────────────────────
 
-type Typed = Uint8Array | Int16Array | Int32Array | Float32Array;
-
 function typeOf(a: Typed): EncodedArray['type'] {
   if (a instanceof Uint8Array) return 'u8';
   if (a instanceof Int16Array) return 'i16';
@@ -107,8 +135,15 @@ export function encodeArray(a: Typed): EncodedArray {
   return { type: typeOf(a), length: a.length, b64: bytesToBase64(bytes) };
 }
 
-/** Copia los datos codificados en `target` (que debe tener el mismo tipo y longitud). */
-export function decodeInto(enc: EncodedArray, target: Typed): void {
+/** Copia los datos (codificados o tipados) en `target`, que debe tener el mismo tipo y longitud. */
+export function decodeInto(enc: ArrayData, target: Typed): void {
+  if (ArrayBuffer.isView(enc)) {
+    if (enc.constructor !== target.constructor || enc.length !== target.length) {
+      throw new Error(`Estado dañado: rejilla de ${enc.length} no encaja con ${target.length}`);
+    }
+    target.set(enc as never);
+    return;
+  }
   if (enc.type !== typeOf(target) || enc.length !== target.length) {
     throw new Error(`Partida dañada: rejilla ${enc.type}[${enc.length}] no encaja con ${typeOf(target)}[${target.length}]`);
   }

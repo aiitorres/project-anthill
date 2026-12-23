@@ -10,7 +10,10 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 
 const rewriteImports = (code: string) =>
-  code.replace(/(from\s+['"]|import\s*\(\s*['"]|import\s+['"])(\.{1,2}\/[^'"]+)\.ts(['"])/g, '$1$2.js$3');
+  code
+    .replace(/(from\s+['"]|import\s*\(\s*['"]|import\s+['"])(\.{1,2}\/[^'"]+)\.ts(['"])/g, '$1$2.js$3')
+    // Workers (Fase 7): new URL('./x.ts', import.meta.url)
+    .replace(/(new\s+URL\(\s*['"])(\.{1,2}\/[^'"]+)\.ts(['"]\s*,\s*import\.meta\.url)/g, '$1$2.js$3');
 
 async function walk(dir: string): Promise<string[]> {
   const out: string[] = [];

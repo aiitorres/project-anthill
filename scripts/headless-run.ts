@@ -3,6 +3,7 @@
  * Uso: node --run sim -- [--ticks 36000] [--seed 1337] [--every 1800] [--load partida.anthill.gz] [--save salida.anthill.gz]
  *   --load continúa una partida guardada (desde la interfaz o con --save); --save
  *   guarda la partida al terminar (se abre en la interfaz: Partida → Abrir archivo).
+ *   --profile imprime el tiempo de cada sistema del pipeline.
  * Cámaras: R real · C cría · A almacén · D descanso · X residuos (* = excavándose)
  * Muertes: hambre / vejez / intemperie / depredación / combate. T: aire / suelo (°C) en el momento de la muestra.
  */
@@ -19,6 +20,7 @@ const { values } = parseArgs({
     every: { type: 'string', default: '1800' },
     load: { type: 'string' },
     save: { type: 'string' },
+    profile: { type: 'boolean', default: false },
   },
 });
 
@@ -29,6 +31,7 @@ const sim = values.load
   : new Simulation({ seed: Number(values.seed) });
 if (values.load) console.log(`Partida cargada: semilla ${sim.config.seed}, día ${sim.day()} (tick ${sim.tick}).`);
 
+if (values.profile) sim.enableProfiling();
 const rows: Record<string, string | number>[] = [];
 const t0 = performance.now();
 for (let t = 0; t < ticks; t += every) {
@@ -63,6 +66,14 @@ for (let t = 0; t < ticks; t += every) {
 const ms = performance.now() - t0;
 console.table(rows);
 console.log(`${ticks} ticks en ${ms.toFixed(0)} ms (${((ticks / ms) * 1000).toFixed(0)} ticks/s)`);
+if (sim.profile) {
+  const total = [...sim.profile.values()].reduce((a, b) => a + b, 0);
+  console.table(
+    [...sim.profile]
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, t]) => ({ sistema: name, ms: Math.round(t), '%': ((t / total) * 100).toFixed(1), 'µs/tick': ((t / ticks) * 1000).toFixed(1) })),
+  );
+}
 if (values.save) {
   const gz = await gzipText(JSON.stringify(sim.toSnapshot()));
   writeFileSync(values.save, gz);

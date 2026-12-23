@@ -25,6 +25,8 @@ la comida y defiende su territorio. Quien es atacada deja feromona de alarma; la
 obreras huyen y las soldados acuden y combaten. Cuanto más amenazada se siente la
 colonia, más soldados cría.
 
+La simulación corre en un Web Worker (hilo aparte), así que la interfaz sigue fluida incluso a 100×; con `?worker=0` corre en el hilo principal.
+
 ## Requisitos
 - Node.js ≥ 23.6 (desarrollado con Node 26). **Sin dependencias**: no hace falta `npm install`.
 
@@ -34,12 +36,13 @@ colonia, más soldados cría.
 | `node --run dev` | Servidor de desarrollo → http://localhost:5173 (`?seed=N` para fijar el mundo) |
 | `node --run test` | Pruebas automatizadas |
 | `node --run sim -- --ticks 72000 --seed 7` | Simulación sin interfaz con tabla de evolución (72 000 ticks = 1 año) |
+| `node --run sim -- --ticks 18000 --profile` | Igual, con el tiempo de cada sistema del pipeline |
 | `node --run sim -- --ticks 72000 --save p.anthill.gz` | Igual, y guarda la partida al terminar (`--load` la continúa; se abre en la interfaz) |
 | `node --run build` | Build estático en `dist/` |
 | `node --run check:ui -- captura.png` | Prueba de humo en Chrome real (requiere playwright-core; ver el script) |
 
 ## Controles
-`Espacio` pausa · `1`–`5` velocidad (1×–20×) · `V` alterna superficie / subterráneo · `R` reiniciar · clic en una hormiga para inspeccionarla · `Esc` deseleccionar.
+`Espacio` pausa · `1`–`7` velocidad (1×–100×) · `V` alterna superficie / subterráneo · `R` reiniciar · clic en una hormiga para inspeccionarla · `Esc` deseleccionar.
 
 Cámara: rueda o `+`/`-` para el zoom · arrastrar para desplazar · `0` mapa completo · `F` seguir a la hormiga seleccionada.
 

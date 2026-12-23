@@ -144,6 +144,24 @@ Reglas:
 - **Cámara** (`ui/render/Camera.ts`): zoom, centro y escala de ajuste; `screenToWorld` / `worldToScreen`, `zoomAt` (punto fijo), `panBy`, `centerOn`, con límites. Cada renderizador tiene su cámara y aplica `setTransform(scale, …, offsetX, offsetY)`.
 - **Registro de eventos** (`stats/EventLog.ts`): se suscribe al `EventBus` y guarda entradas `{tick, category, text}`; la UI filtra por categoría.
 
+### Rendimiento y Web Worker (Fase 7)
+```
+ hilo principal (ui/)                         Web Worker (worker/sim.worker.ts)
+ ┌──────────────────────────┐   ToWorker    ┌──────────────────────────────┐
+ │ App ── SimHost ──────────┼──────────────►│ Simulation (la real)         │
+ │        (WorkerHost)      │ new/load/     │ SimRunner: avanza a la       │
+ │ espejo: Simulation que   │ control/save  │ velocidad pedida             │
+ │ nunca avanza; applyState │◄──────────────┤ captureFrame ~30 veces/s     │
+ │ renderizadores y paneles │  FromWorker   │ guardar: toSnapshot + gzip   │
+ └──────────────────────────┘ frame/saved   └──────────────────────────────┘
+```
+- **`SimHost`** (`ui/host/SimHost.ts`): `LocalHost` (simulación en el hilo principal) o `WorkerHost` (espejo + worker). La UI usa `host.sim`, `paused`, `setSpeed`, `reset`, `load` y `save`.
+- **Estado entre hilos**: `captureFrame(history, full)` devuelve un `StateData` (la estructura de la partida guardada con rejillas tipadas); `postMessage` hace la copia. `applyState` lo escribe en el espejo, en su sitio.
+- **Generaciones**: cada `new`/`load` incrementa `gen`; los estados con otra generación se descartan.
+- **Perfil**: `sim.enableProfiling()` acumula ms por sistema en `sim.profile`.
+- **Índices**: `IdIndex` (búsquedas por id), `SpatialIndex` (vecindad; se vacían solo las cubetas usadas) y `colonyIndexes` por colonia (`nearestEnemy`).
+- **Feromonas**: caja envolvente por campo y vecinos precalculados por máscara (caché compartida).
+
 ### Comportamiento (IA)
 - `StateMachine` genérica **sin estado propio**: el estado vive en la entidad (`ant.state`, `ant.stateTicks`), así que una sola instancia sirve a toda una casta y el estado se puede serializar.
 - Cada casta tiene su archivo en `behavior/castes/` (`queen`, `worker`, `nurse`, `scout` y `soldier`; `rival` para las colonias rivales) y se registra en `behavior/registry.ts`.
@@ -177,14 +195,16 @@ Restricción de sintaxis (por el type stripping): nada de `enum`, `namespace` ni
 index.html
 src/
   core/        rng, math, events                 (base, sin dependencias)
-  sim/         config, SimState (contratos), Simulation (composición), colonies (ayudas por colonia), snapshot (partida guardada)
+  sim/         config, SimState (contratos), Simulation (composición), SimRunner (reloj), IdIndex, colonies (ayudas por colonia), snapshot (partida guardada y estado entre hilos)
   entities/    Ant, Brood, Corpse, Colony, RivalColony, Predator, castes, metabolism, reproduction
   behavior/    StateMachine, steering, nestNav, common, threat, registry, castes/<casta>.ts
   ecosystem/   World, PheromoneField, SpatialIndex, worldgen, Underground, nestPlanner, climate
   systems/     un archivo por sistema del pipeline
   stats/       StatsRecorder, EventLog, export (CSV)
-  ui/          App, SimRunner, theme, dom, render/ (Camera, Surface, Underground), panels/ (Stats, Queen, Nest, Inspector, Controls, EventLog), charts/, styles.css
-tests/         *.test.ts (node:test)
+  worker/      sim.worker (Web Worker de la simulación), protocol (mensajes)
+  ui/          App, theme, dom, host/ (SimHost: local o worker), render/ (Camera, Surface, Underground), panels/ (Stats, Queen, Nest, Inspector, Controls, EventLog), charts/, styles.css
+tests/         *.test.ts (node:test); support/ (adaptador del worker para Node)
+.github/       CI (pruebas, build, perfil; tsc informativo)
 scripts/       dev-server, build, headless-run, ui-smoke
 docs/          documentación técnica
 ```
@@ -200,3 +220,5 @@ docs/          documentación técnica
 - **Nueva amenaza**: una entidad plana en `entities/`, su IA en `ThreatSystem` (o un sistema propio antes de `behavior`), que las hormigas la perciban en `nearestThreat`/`locate` (`behavior/threat.ts`) y, si combate, un `Foe.kind` nuevo resuelto en `CombatSystem`.
 - **Nuevo estado de simulación**: en datos planos de una entidad o de `SimState`. Si vive en una clase o en un sistema (cachés, contadores privados), hay que guardarlo en `toSnapshot` y restaurarlo en `fromSnapshot` u `onRestore`; si cambia la estructura del archivo, se sube `SAVE_VERSION`. La prueba de `tests/persistence.test.ts` debe seguir pasando.
 - **Nuevo evento en el registro**: una línea en `EventLog.attach` con su categoría.
+- **Optimizar**: perfilar con `node --run sim -- --profile` (o `node --cpu-prof`), cambiar y comprobar que la tabla de `headless-run` es idéntica a la de antes; si el cambio altera resultados a propósito, documentarlo como cambio de comportamiento, no como optimización.
+- **Nuevo mensaje al worker**: añadirlo a `worker/protocol.ts`, atenderlo en `sim.worker.ts` y exponerlo en `SimHost` (con su equivalente en `LocalHost`).

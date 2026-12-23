@@ -11,6 +11,8 @@ export class SpatialIndex {
   private readonly cols: number;
   private readonly rows: number;
   private buckets: Ant[][];
+  /** Cubetas con alguna hormiga desde el último `clear` (vaciar solo esas es mucho más barato). */
+  private used: number[] = [];
 
   constructor(width: number, height: number, cellSize = 4) {
     this.cellSize = cellSize;
@@ -20,13 +22,17 @@ export class SpatialIndex {
   }
 
   clear(): void {
-    for (const b of this.buckets) b.length = 0;
+    for (const i of this.used) this.buckets[i]!.length = 0;
+    this.used.length = 0;
   }
 
   insert(ant: Ant): void {
     const cx = Math.min(this.cols - 1, Math.max(0, Math.floor(ant.x / this.cellSize)));
     const cy = Math.min(this.rows - 1, Math.max(0, Math.floor(ant.y / this.cellSize)));
-    this.buckets[cy * this.cols + cx]!.push(ant);
+    const i = cy * this.cols + cx;
+    const b = this.buckets[i]!;
+    if (b.length === 0) this.used.push(i);
+    b.push(ant);
   }
 
   /** Llama a `fn` con cada hormiga a distancia ≤ r de (x, y), en orden estable. */

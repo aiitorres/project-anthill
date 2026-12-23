@@ -25,17 +25,18 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   height: 52px; padding: 0 16px;
   background: var(--panel); border-bottom: 1px solid var(--border);
 }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.18em; font-size: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.18em; font-size: 12px; white-space: nowrap; flex: none; }
 .logo {
   width: 14px; height: 14px; border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #f3c87a, var(--accent) 55%, #7a5320);
   box-shadow: 0 0 12px rgba(224, 168, 74, 0.45);
 }
-.clock-box { display: flex; align-items: baseline; gap: 10px; font-family: var(--mono); }
-.clock { font-size: 13px; }
-.weather { font-size: 12px; color: var(--text); opacity: 0.85; white-space: nowrap; }
-.tps { font-size: 11px; }
-.controls { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.clock-box { display: flex; align-items: baseline; gap: 10px; font-family: var(--mono); min-width: 0; overflow: hidden; white-space: nowrap; }
+.clock { font-size: 13px; flex: none; }
+.weather { font-size: 12px; color: var(--text); opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tps { font-size: 11px; white-space: nowrap; }
+.controls { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
+.controls .btn, .controls .seg, .menu > summary { white-space: nowrap; }
 .sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
 
 .btn, .seg {

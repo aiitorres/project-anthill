@@ -26,6 +26,25 @@ export class UndergroundRenderer {
   private paintedChambers = -1;
   /** Zoom y desplazamiento de esta vista (Fase 6). */
   camera!: Camera;
+  /** Rectángulo del mundo visible en este frame (con margen): lo de fuera no se dibuja. */
+  private vx0 = 0;
+  private vy0 = 0;
+  private vx1 = 0;
+  private vy1 = 0;
+
+  private inView(x: number, y: number): boolean {
+    return x >= this.vx0 && x <= this.vx1 && y >= this.vy0 && y <= this.vy1;
+  }
+
+  private updateView(): void {
+    const a = this.camera.screenToWorld(0, 0);
+    const b = this.camera.screenToWorld(this.canvas.width, this.canvas.height);
+    const m = 3;
+    this.vx0 = a.x - m;
+    this.vy0 = a.y - m;
+    this.vx1 = b.x + m;
+    this.vy1 = b.y + m;
+  }
 
   constructor(canvas: HTMLCanvasElement, sim: Simulation) {
     this.canvas = canvas;
@@ -72,6 +91,7 @@ export class UndergroundRenderer {
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     const cam = this.camera;
     ctx.setTransform(cam.scale, 0, 0, cam.scale, cam.offsetX, cam.offsetY);
+    this.updateView();
 
     if (ug.version !== this.paintedVersion || ug.chambers.length !== this.paintedChambers) this.paintGrid();
     ctx.imageSmoothingEnabled = false;
@@ -231,7 +251,7 @@ export class UndergroundRenderer {
     const { ctx } = this;
     const groups = new Map<string, Ant[]>();
     for (const a of this.sim.ants) {
-      if (a.layer !== 'underground' || a.caste === 'queen') continue;
+      if (a.layer !== 'underground' || a.caste === 'queen' || !this.inView(a.x, a.y)) continue;
       const c = stateColor(a.state);
       let g = groups.get(c);
       if (!g) groups.set(c, (g = []));
@@ -258,7 +278,7 @@ export class UndergroundRenderer {
       ctx.fillStyle = color;
       ctx.beginPath();
       for (const a of this.sim.ants) {
-        if (a.layer !== 'underground') continue;
+        if (a.layer !== 'underground' || !this.inView(a.x, a.y)) continue;
         if (kind === 'food' ? a.carrying <= 0 : a.cargo?.kind !== 'soil') continue;
         const hx = a.x + Math.cos(a.heading) * 0.4;
         const hy = a.y + Math.sin(a.heading) * 0.4;

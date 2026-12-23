@@ -43,13 +43,37 @@ export function forEachAnt(s: SimState, fn: (a: Ant) => void): void {
 
 /** Busca una hormiga de cualquier colonia por id. */
 export function findAnyAnt(s: SimState, id: number): Ant | undefined {
-  const own = s.findAnt(id);
-  if (own) return own;
-  for (const r of s.rivals) {
-    const a = r.ants.find((x) => x.id === id);
-    if (a) return a;
-  }
-  return undefined;
+  return s.findAnyAnt(id);
+}
+
+/**
+ * Hormiga de OTRA colonia más cercana a (x, y) dentro de r que cumple `pred`
+ * (Fase 7). Usa los índices por colonia: no recorre a las de `colonyId`,
+ * que alrededor de su nido pueden ser miles. Recorre las colonias en orden
+ * fijo (propia, rivales) → determinista.
+ */
+export function nearestEnemy(
+  s: SimState,
+  colonyId: number,
+  x: number,
+  y: number,
+  r: number,
+  pred: (a: Ant) => boolean,
+): Ant | null {
+  let best: Ant | null = null;
+  let bestD = Infinity;
+  const visit = (id: number) => {
+    if (id === colonyId) return;
+    s.colonyIndexes.get(id)?.forEachNear(x, y, r, (a, d2) => {
+      if (d2 < bestD && pred(a)) {
+        bestD = d2;
+        best = a;
+      }
+    });
+  };
+  visit(PLAYER_COLONY);
+  for (const rv of s.rivals) visit(rv.id);
+  return best;
 }
 
 /** Suma amenaza percibida a una colonia (acotada por `threatMax`). */
